@@ -11,7 +11,7 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::{folders, quickadd, Rect};
+use smooth_core::{folders, quickadd, rect, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 
@@ -502,8 +502,9 @@ impl App {
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
-            let input = screen.input;
+            let (input, scale, mx, my) = (screen.input, screen.scale, screen.m.x, screen.m.y);
             let on_bar = at.slot == Slot::Bar(Island::Tray);
+            let island = screen.island(Island::Tray).filter(|_| on_bar);
             let back = on_bar.then(|| self.in_front());
             if on_bar {
                 // It has nothing to do with the panel that is open next to it.
@@ -514,7 +515,10 @@ impl App {
             if c == tray::Click::Right && (on_bar || matches!(self.panel(), Some(What::Quick(Quick::Main) | What::Widget(Island::Tray)))) {
                 self.begin_tray_menu(input, t.hwnd, tray::owner_pid(&t), back);
             }
-            tray::click(&t, c, x, y);
+            // On the bar all of its height, so that what opens there is clear of it.
+            let r = island.map_or(at.from, |b| rect(at.from.x, b.y, at.from.w, b.h));
+            let on = |v: f32, from: i32| from + (v * scale).round() as i32;
+            tray::click(&t, c, x, y, [on(r.x, mx), on(r.y, my), on(r.right(), mx), on(r.bottom(), my)]);
         }
     }
     pub fn copy(&self, t: &str) -> bool {
