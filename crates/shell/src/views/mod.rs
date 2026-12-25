@@ -85,6 +85,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Batteries) | What::Widget(I::Batteries) => DEVICES,
         What::Island(I::Shelf) => LISTS | VIEW,
         What::Widget(I::Shelf) => LISTS | ICONS | VIEW,
+        What::Island(I::Tray) | What::Widget(I::Tray) => TRAY,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,

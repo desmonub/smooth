@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, Island};
+use smooth_core::config::{Ai, Count, Detail, Edge, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::devices::{self, Charge};
 use smooth_core::feeds::Sky;
@@ -15,6 +15,9 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// The place of a background icon, and what is left at both ends: a lone one makes a circle.
+pub const TRAY_SLOT: f32 = 28.0;
+pub const TRAY_END: f32 = (H - TRAY_SLOT) / 2.0;
 const ICON: f32 = 26.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
@@ -138,7 +141,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::Batteries => w("Batteries"),
         Island::Shelf => w("Shelf"),
-        Island::Status | Island::Apps => None,
+        Island::Status | Island::Apps | Island::Tray => None,
     }
 }
 
@@ -267,6 +270,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
+        Island::Tray => return background(f, st, ctx),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -536,6 +540,27 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     f.gap(5.0);
+}
+
+/// The icons programs keep in the notification area, and an arrow to those there is no room for.
+fn background(f: &mut Flow, st: &State, ctx: Ctx) {
+    let (c, all) = (f.c, super::quick::tray(st));
+    let n = ctx.tray.min(all.len());
+    f.gap(TRAY_END);
+    if n < all.len() {
+        f.add(TRAY_SLOT, |ui, r| {
+            // They come out on the side away from the edge.
+            ui.p.icon(if st.cfg.bar.edge == Edge::Bottom { g::UP } else { g::DOWN }, r, 12.0, c.text);
+            let r = if n == 0 { ui.p.area() } else { r.center(TRAY_SLOT, 30.0) };
+            let s = ui.spot(r, tr("Hidden icons"), if n == 0 { r.h / 2.0 } else { 11.0 }, Act::Toggle(What::Widget(Island::Tray)));
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+            s.tip = Some(s.label.clone());
+        });
+    }
+    for i in &all[..n] {
+        f.add(TRAY_SLOT, |ui, r| super::quick::tray_icon(ui, *i, r.center(TRAY_SLOT, 30.0)));
+    }
+    f.gap(TRAY_END);
 }
 
 /// What an agent is up to.

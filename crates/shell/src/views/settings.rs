@@ -182,6 +182,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::Batteries => tr("Batteries"),
         Island::Shelf => tr("Shelf"),
+        Island::Tray => tr("Background icons"),
     }
 }
 
@@ -240,7 +241,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
+            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 let sub = match i {
                     Island::Batteries => tr("Controllers, mouse, keyboard, headphones"),
@@ -249,6 +250,12 @@ fn rows(l: &mut List, p: Page) {
                 };
                 l.switch(island_name(i), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
+            let at = |name, to: Tray| (name, cfg.tray() == to, Rc::new(move |c: &mut Config| c.put_tray(to)) as Change);
+            l.pick(
+                tr("Background icons"),
+                tr("Programs that run without a window"),
+                &[at(tr("In Quick settings"), Tray::Quick), at(tr("Behind an arrow"), Tray::Arrow), at(tr("On the bar"), Tray::Bar)],
+            );
             if cfg.bar.order.contains(&Island::Batteries) {
                 l.section(tr("Batteries"));
                 l.pick(tr("Warn when low"), "", picks!(cfg.alerts.battery_low, alerts.battery_low; tr("Off") => 0, "10%" => 10, "20%" => 20, "30%" => 30));

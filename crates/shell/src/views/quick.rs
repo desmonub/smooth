@@ -3,6 +3,7 @@ use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
+use smooth_core::layout::block;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
 use std::rc::Rc;
@@ -10,9 +11,12 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+/// The place of one background icon in a panel.
+const CELL: f32 = 42.0;
 
-fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| !i.hidden && !i.of_windows() && i.image.is_some()).map(|(i, _)| i).collect()
+/// The background icons there are to see, by their place in the list.
+pub fn tray(st: &State) -> Vec<usize> {
+    st.tray.iter().enumerate().filter(|(_, i)| i.visible()).map(|(i, _)| i).collect()
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
@@ -22,7 +26,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, tray: 0, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -34,7 +38,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * CELL + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0).min(620.0),
@@ -109,6 +113,42 @@ pub fn mode_name(m: Mode) -> &'static str {
         Mode::Balanced => tr("Balanced"),
         Mode::Performance => tr("Performance"),
     }
+}
+
+/// One background icon: a click, a double click and the right button go to its program.
+pub fn tray_icon(ui: &mut Ui, i: usize, r: Rect) {
+    let t = &ui.st.tray[i];
+    let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+    let s = ui.spot(r, &tip, 11.0, Act::Tray(i));
+    s.alt = Act::TrayMenu(i);
+    s.tip = Some(tip);
+    // The size programs draw them for.
+    ui.picture(&IconRef::File(format!("tray:{i}")), r.center(16.0, 16.0));
+}
+fn grid(ui: &mut Ui, a: &mut Rect, icons: &[usize], cols: usize) {
+    for row in icons.chunks(cols) {
+        for (i, r) in row.iter().zip(a.cut_top(CELL).columns(cols, 0.0)) {
+            tray_icon(ui, *i, r.center(CELL - 4.0, CELL - 4.0));
+        }
+    }
+}
+
+const EDGE: f32 = 10.0;
+/// What is behind the arrow on the bar. Should it all have come out in the meantime, everything.
+fn behind(st: &State, ctx: Ctx) -> Vec<usize> {
+    let mut v = tray(st);
+    if ctx.tray < v.len() {
+        v.drain(..ctx.tray);
+    }
+    v
+}
+pub fn hidden_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let (cols, rows) = block(behind(st, ctx).len(), 5);
+    (cols as f32 * CELL + EDGE * 2.0, rows as f32 * CELL + EDGE * 2.0)
+}
+pub fn hidden(ui: &mut Ui) {
+    let v = behind(ui.st, ui.ctx);
+    grid(ui, &mut ui.p.area().inset(EDGE, EDGE), &v, block(v.len(), 5).0);
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
@@ -190,17 +230,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let icons = tray(st);
     if !icons.is_empty() {
         ui.text(tr("In the background"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
-                let t = &st.tray[*i];
-                let q = r.center(38.0, 38.0);
-                let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
-                s.alt = Act::TrayMenu(*i);
-                s.tip = Some(tip);
-                ui.picture(&IconRef::File(format!("tray:{i}")), q.center(20.0, 20.0));
-            }
-        }
+        grid(ui, &mut a, &icons, TRAY_COLS);
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
