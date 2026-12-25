@@ -1,5 +1,5 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
-use crate::util::{file_stem, hwnd, id, process_path, text};
+use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
 use smooth_core::layout::land;
 use smooth_core::{rect, Rect};
@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
@@ -401,6 +402,24 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
 }
+/// Windows keeps a list of the games it has seen, for its Game Bar and Game Mode. It knows those that come from no shop
+/// and those that fill the screen with an ordinary window. `exe` is a full path in small letters.
+pub fn listed_game(exe: &str) -> bool {
+    const LIST: &str = r"System\GameConfigStore\Children";
+    /// A game started for the first time may join the list a moment later, so a no is asked about again.
+    const AGAIN: Duration = Duration::from_secs(5);
+    thread_local!(static LAST: RefCell<(String, bool, Option<Instant>)> = const { RefCell::new((String::new(), false, None)) });
+    if exe.is_empty() {
+        return false;
+    }
+    LAST.with_borrow_mut(|last| {
+        if last.0 != exe || !last.1 && last.2.is_none_or(|t| t.elapsed() > AGAIN) {
+            let yes = reg_keys(HKEY_CURRENT_USER, LIST).iter().any(|k| reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath").is_some_and(|p| p.to_lowercase() == exe));
+            *last = (exe.into(), yes, Some(Instant::now()));
+        }
+        last.1
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
@@ -526,6 +545,21 @@ pub fn describe(exe: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_program_windows_never_saw_as_a_game_is_not_listed() {
+        assert!(!listed_game(""));
+        assert!(!listed_game(r"c:\windows\explorer.exe"));
+    }
+    #[test]
+    #[ignore = "needs a computer that has played something"]
+    fn games_windows_has_seen_are_listed() {
+        let list = r"System\GameConfigStore\Children";
+        let all: Vec<_> = reg_keys(HKEY_CURRENT_USER, list).iter().filter_map(|k| reg_text(HKEY_CURRENT_USER, &format!("{list}\\{k}"), "MatchedExeFullPath")).collect();
+        assert!(!all.is_empty());
+        for p in all {
+            assert!(listed_game(&p.to_lowercase()), "{p}");
+        }
+    }
     #[test]
     fn borderless_maximised_windows_are_not_full_screen() {
         let screen = RECT { left: 0, top: 0, right: 2560, bottom: 1600 };
