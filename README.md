@@ -19,6 +19,10 @@ screen, at the bottom or at the top, and always in the middle, whatever is on it
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
 sides.
 
+Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
+player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
+to hide these controls.
+
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
@@ -68,11 +72,14 @@ and values for screen readers, and no movement when Windows is told to show no a
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
-| middle click on an app | new window |
+| middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon ends its program |
 
 Each of these can be handed back to Windows in the settings.
+
+Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
+If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
 
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*.
 

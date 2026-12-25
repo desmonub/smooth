@@ -122,6 +122,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    IconSize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,6 +197,7 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    Mixer,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -355,9 +357,11 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
+    pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -441,9 +445,11 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            players: vec![],
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
+            mixer: false,
             net: Default::default(),
             battery: None,
             screens: vec![],
