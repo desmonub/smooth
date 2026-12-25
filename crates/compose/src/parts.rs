@@ -75,6 +75,15 @@ impl Frame {
     }
     /// Glides when it is already showing, otherwise appears in place.
     pub fn go(&self, r: Rect, radius: f32, on: Option<Spring>, time: Duration) -> Result<()> {
+        let fresh = self.at.get().is_none();
+        self.place(r, radius, on)?;
+        if fresh {
+            fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
+        }
+        Ok(())
+    }
+    /// Only where it is, for a frame that is shown and hidden by someone else.
+    pub fn place(&self, r: Rect, radius: f32, on: Option<Spring>) -> Result<()> {
         let was = self.at.replace(Some(r));
         if was == Some(r) {
             return Ok(());
@@ -90,9 +99,6 @@ impl Frame {
                 self.geo.SetSize(v2(a.w, a.h))?;
                 Self::parts(a).into_iter().try_for_each(|(n, v)| put(&self.geo, n, v))?;
             }
-        }
-        if was.is_none() {
-            fade(&self.visual, None, 1.0, time, Duration::ZERO)?;
         }
         Ok(())
     }

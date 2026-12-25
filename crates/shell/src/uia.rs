@@ -86,6 +86,8 @@ fn encode(s: Slot, p: Place) -> usize {
     let (body, n) = match p {
         Place::Chrome(n) => (0, n),
         Place::Body(n) => (1, n),
+        // Only for the mouse; there is no such place in the list.
+        Place::Mark => (1, usize::MAX),
     };
     surface_no(s) << 20 | body << 19 | (n & 0x3ffff)
 }
