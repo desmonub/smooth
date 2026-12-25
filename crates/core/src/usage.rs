@@ -271,6 +271,14 @@ mod tests {
         {"id":"a","kind":"monthly","label":"Other Models","usedPercent":100,"resetsAt":"1970-01-03T01:00:00.000Z","windowDurationMins":44640},
         {"id":"t","kind":"monthly","label":"Overall","usedPercent":66.6,"resetsAt":"1970-01-03T01:00:00.000Z","windowDurationMins":44640}],"resetCredits":{"availableCount":2}}}"#;
     #[test]
+    fn session_and_week_stay_apart() {
+        let p = claude(r#"{"rate_limits":{"seven_day":{"used_percentage":32,"resets_at":600000},"five_hour":{"used_percentage":62,"resets_at":9000}}}"#, 0).unwrap();
+        for (which, used, resets_at, length) in [(Number::Session, 62.0, 9000, 5 * 3600), (Number::Week, 32.0, 600000, 7 * DAY)] {
+            assert_eq!(p.main(which, 0), Some(win(used, resets_at, length)));
+        }
+        assert_eq!(p.windows, [win(62.0, 9000, 5 * 3600), win(32.0, 600000, 7 * DAY)], "the session comes first");
+    }
+    #[test]
     fn reads_t3_code() {
         let p = t3(T3).unwrap();
         assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen, p.spare), ("cursor_work", "Work", "Cursor", DAY + 10, 2));
