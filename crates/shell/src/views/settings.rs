@@ -284,6 +284,10 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.section(tr("Buttons in the stash and recent files"));
+            l.toggle(tr("Show in folder"), "", cfg.rows.folder, |c| c.rows.folder ^= true);
+            l.toggle(tr("More options"), tr("The same menu as with a right click"), cfg.rows.more, |c| c.rows.more ^= true);
+            l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), cfg.rows.remove, |c| c.rows.remove ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }

@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island, ShelfSize, Tray};
+use smooth_core::config::{Agents, Config, Island, Rows, ShelfSize, Tray};
 use smooth_core::date::Date;
 use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
@@ -104,6 +104,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.unfolded.extend(g.stacks.into_iter().next().map(|s| s.key).filter(|_| name == "notes-stack"));
             }
             What::Home
+        }
+        // The same with every button there is at the end of a row.
+        "stash-buttons" | "start-buttons" => {
+            st.cfg.rows = Rows { folder: true, more: true, remove: true };
+            return pick(st, name.trim_end_matches("-buttons"));
         }
         "stash" | "stash-texts" | "stash-links" | "stash-pictures" | "stash-empty" | "stash-off" => {
             copy(st);
@@ -786,6 +791,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.recent.insert(1, ("Photo from the harbour, the evening before the boats left.jpg".into(), r"C:\Windows\Web\Screen\img105.jpg".into()));
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
