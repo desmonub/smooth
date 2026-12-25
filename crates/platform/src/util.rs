@@ -266,6 +266,19 @@ pub fn process_path(pid: u32) -> Option<String> {
         Some(String::from_utf16_lossy(&b[..n as usize]))
     }
 }
+/// When a program was started, in seconds since 1970.
+pub fn process_since(pid: u32) -> Option<i64> {
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut t = [FILETIME::default(); 4];
+        let [a, b, c, d] = &mut t;
+        let r = GetProcessTimes(p, a, b, c, d);
+        let _ = CloseHandle(p);
+        r.ok()?;
+        let n = (t[0].dwHighDateTime as i64) << 32 | t[0].dwLowDateTime as i64;
+        Some(n / 10_000_000 - 11_644_473_600)
+    }
+}
 /// SHA-256 in small hexadecimal letters; empty if Windows cannot say.
 pub fn sha256(b: &[u8]) -> String {
     use windows::Win32::Security::Cryptography::*;

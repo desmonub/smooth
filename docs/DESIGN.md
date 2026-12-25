@@ -198,6 +198,14 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
+Some programs ask where their icon is before they open something at it (`Shell_NotifyIconGetRect`). Explorer would answer for a taskbar that is
+hidden, and the menu would open in a corner of the screen. So the host answers with the place of the click. The first answer is the place and the
+second the size, both as two 16-bit numbers; that was measured.
+
+After a start every program is asked to send its icon again (`TaskbarCreated`). A few never listen for that and send it once in their life, so
+restarting Smooth would lose them. `tray.json` keeps what was sent, and after six seconds the icons of those that are still running but have
+never answered are put back (`core/tray_memory.rs`). A program that is known to answer, or that took its icon away and went on running, is not spoken for.
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
@@ -259,6 +267,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
+| `tray.json` | background icons as they were last seen |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
