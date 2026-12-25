@@ -285,10 +285,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
-            l.section(tr("Buttons in the stash and recent files"));
-            l.toggle(tr("Show in folder"), "", cfg.rows.folder, |c| c.rows.folder ^= true);
-            l.toggle(tr("More options"), tr("The same menu as with a right click"), cfg.rows.more, |c| c.rows.more ^= true);
-            l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), cfg.rows.remove, |c| c.rows.remove ^= true);
+            row_buttons(l);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
@@ -303,6 +300,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            row_buttons(l);
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
@@ -472,6 +470,15 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
+}
+
+/// Set from Home and from Start alike, so both pages show them.
+fn row_buttons(l: &mut List) {
+    let rows = &l.ui.st.cfg.rows;
+    l.section(tr("Buttons in the stash and recent files"));
+    l.toggle(tr("Show in folder"), "", rows.folder, |c| c.rows.folder ^= true);
+    l.toggle(tr("More options"), tr("The same menu as with a right click"), rows.more, |c| c.rows.more ^= true);
+    l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), rows.remove, |c| c.rows.remove ^= true);
 }
 
 /// Limits from anywhere, in the format of `usage::own`.
