@@ -48,6 +48,10 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(
+    /// How much of what is on it the shelf shows: small icons, or previews on a panel and an island with more room.
+    ShelfSize { Small, Large }
+);
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -196,6 +200,7 @@ pub struct Home {
     pub timer: bool,
     pub stash: bool,
     pub shelf: bool,
+    pub shelf_size: ShelfSize,
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
@@ -331,7 +336,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, shelf: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, shelf: true, shelf_size: ShelfSize::Small, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -382,6 +387,9 @@ impl Config {
             true => Shelf::Pill,
             false => Shelf::Off,
         }
+    }
+    pub fn large_shelf(&self) -> bool {
+        self.home.shelf_size == ShelfSize::Large
     }
     pub fn put_shelf(&mut self, to: Shelf) {
         self.home.shelf = to != Shelf::Off;
@@ -487,6 +495,14 @@ mod tests {
         c.put_shelf(Shelf::Bar);
         c.bar.order.pop();
         assert_eq!(c.shelf(), Shelf::Pill);
+    }
+    #[test]
+    fn the_shelf_is_small_until_told_otherwise() {
+        let large = |s: &str| Config::parse(s).large_shelf();
+        // A file from before there was a choice, one with a large shelf, one with a slip in it.
+        assert_eq!([large("[home]\nshelf = true\n"), large("[home]\nshelf_size = \"large\"\n"), large("[home]\nshelf_size = \"huge\"\n")], [false, true, false]);
+        let c = Config::parse("[home]\nshelf_size = \"huge\"\ntodo = false\n");
+        assert!(!c.home.todo && c.home.shelf);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

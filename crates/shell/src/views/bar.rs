@@ -22,6 +22,9 @@ const START: &str = "start:";
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
+/// The newest things on a large shelf: how many at most, and how large.
+const PICS: usize = 3;
+const THUMB: f32 = 26.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
@@ -97,7 +100,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Shelf => plural(st.stash.shelf().count() as u64, "thing", "things", ["rzecz", "rzeczy", "rzeczy"]),
+        Island::Shelf => things(st),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", d.name, charge(&d.charge))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -265,6 +268,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
+        Island::Shelf => {
+            // As much as there is room for; `layout` has seen to that.
+            let n = f.ui.as_ref().map_or(0, |ui| shelf_widths(st, ui.p.shared()).iter().position(|w| *w <= ui.p.area().w + 1.0).unwrap_or(PICS));
+            return shelf(f, st, if st.cfg.large_shelf() { PICS.saturating_sub(n) } else { 0 });
+        }
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Status => {
@@ -439,19 +447,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 _ => return f.gap(10.0),
             }
         }
-        Island::Shelf => {
-            let (n, over) = (st.stash.shelf().count(), st.over);
-            // While something is being dragged it shows where that can go.
-            if let (true, Some(ui)) = (over, &mut f.ui) {
-                let r = ui.p.area();
-                ui.p.fill(r, r.h / 2.0, c.accent.alpha(0.22));
-            }
-            f.icon(g::SHELF, 17.0, if over || n > 0 { c.text } else { c.dim });
-            if n > 0 {
-                f.gap(8.0);
-                f.text(&n.to_string(), 13.0, 600, c.text);
-            }
-        }
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
@@ -465,6 +460,54 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             return;
         }
         _ => {}
+    }
+    f.gap(14.0);
+}
+
+/// How much is on the shelf, in words.
+pub fn things(st: &State) -> String {
+    plural(st.stash.shelf().count() as u64, "thing", "things", ["rzecz", "rzeczy", "rzeczy"])
+}
+/// How wide the shelf can be, from what it likes best down to the small one.
+pub fn shelf_widths(st: &State, sh: &Shared) -> Vec<f32> {
+    let of = |pics| {
+        let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H };
+        shelf(&mut f, st, pics);
+        f.x.ceil()
+    };
+    (0..=if st.cfg.large_shelf() { PICS } else { 0 }).rev().map(of).collect()
+}
+/// `pics`: how many of the newest things it shows, or where to drop them; 0 is the small shelf.
+fn shelf(f: &mut Flow, st: &State, pics: usize) {
+    let (c, n, over) = (f.c, st.stash.shelf().count(), st.over);
+    // While something is being dragged it shows where that can go.
+    if let (true, Some(ui)) = (over, &mut f.ui) {
+        let r = ui.p.area();
+        ui.p.fill(r, r.h / 2.0, c.accent.alpha(0.22));
+    }
+    f.gap(10.0);
+    let shown = n.min(pics) as f32;
+    if pics > 0 && (over || n == 0) {
+        f.icon(g::SHELF, 17.0, if over { c.text } else { c.dim });
+        f.gap(7.0);
+        f.text(tr("Drop files here"), 12.5, 400, if over { c.text } else { c.dim });
+        // It opens up for what is coming, and never shrinks under the pointer.
+        if n > 0 {
+            f.x = f.x.max(10.0 + shown * (THUMB + 4.0) + 4.0 + f.sh.measure(&n.to_string(), 13.0, 600, None).0.ceil() + 1.0);
+        }
+    } else if pics > 0 {
+        for i in st.stash.shelf().take(pics) {
+            f.add(THUMB, |ui, r| super::clips::preview(ui, i, r.center(THUMB, THUMB), 7.0));
+            f.gap(4.0);
+        }
+        f.gap(4.0);
+        f.text(&n.to_string(), 13.0, 600, c.text);
+    } else {
+        f.icon(g::SHELF, 17.0, if over || n > 0 { c.text } else { c.dim });
+        if n > 0 {
+            f.gap(8.0);
+            f.text(&n.to_string(), 13.0, 600, c.text);
+        }
     }
     f.gap(14.0);
 }

@@ -28,7 +28,8 @@ notification, a volume change, a microphone or camera in use, a login code to co
 
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, ready to be dragged out again into any program;
-- shelf: files and texts you dropped on the pill. They stay there until you take them off. It can also be an island of its own;
+- shelf: files and texts you dropped on the pill. They stay there until you take them off. It can also be an island of its own,
+  and be made large, with a preview of each file;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.

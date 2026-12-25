@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, Island, ShelfSize};
 use smooth_core::date::Date;
 use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
@@ -105,6 +105,44 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             match name {
                 n if n.starts_with("shelf-bar") => What::Widget(Island::Shelf),
                 n if n.starts_with("shelf-island") => What::Island(Island::Shelf),
+                _ => What::Home,
+            }
+        }
+        // The same with previews: `shelf-large` in the pill, `shelf-large-bar` on its own, `shelf-large-island`, `shelf-large-whole` bar.
+        n if n.starts_with("shelf-large") => {
+            st.tab = Tab::Shelf;
+            st.cfg.home.shelf_size = ShelfSize::Large;
+            let all = [
+                "Web\\Wallpaper\\Windows\\img19.jpg",
+                "notepad.exe",
+                "Web\\Wallpaper\\ThemeB\\img25.jpg",
+                "Web",
+                "Gone\\Quarterly report, last version before the meeting (final).pdf",
+                "Web\\Wallpaper\\ThemeC\\img30.jpg",
+                "win.ini",
+                "Web\\Wallpaper\\ThemeD\\img33.jpg",
+                "explorer.exe",
+                "Gone\\Photo from the harbour.jpg",
+                "Web\\Wallpaper\\ThemeA\\img21.jpg",
+                "Fonts\\segoeui.ttf",
+                "System32\\drivers\\etc\\hosts",
+                "Media\\Alarm01.wav",
+            ];
+            let (over, many) = (n.ends_with("over"), n.ends_with("many"));
+            if !n.contains("empty") {
+                let few = if many { all.len() } else { 3 };
+                st.stash.shelve(StashKind::Text("https://www.rust-lang.org/learn".into()), 0);
+                st.stash.shelve(StashKind::Text("Meet at the north entrance, 13:00. Bring the blue folder and both sets of keys, and ask for the tide table at the desk.".into()), 0);
+                st.stash.shelve(StashKind::Files(all[..few].iter().rev().map(|n| format!(r"C:\Windows\{n}")).collect()), 0);
+            }
+            st.over = over;
+            match n["shelf-large".len()..].split('-').nth(1) {
+                Some("bar") => What::Widget(Island::Shelf),
+                Some("island") => What::Island(Island::Shelf),
+                Some("whole") => {
+                    st.cfg.bar.order = vec![Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Batteries, Island::Shelf];
+                    return Some(vec![]);
+                }
                 _ => What::Home,
             }
         }
