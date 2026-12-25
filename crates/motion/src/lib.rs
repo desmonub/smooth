@@ -172,6 +172,10 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// A folder opening out of its place. As much of a spring as a panel, but it has a shorter way to go.
+    pub fn unfold(&self) -> Option<Spring> {
+        self.spring(18.0, 0.82)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }
