@@ -674,7 +674,7 @@ mod tests {
     fn a_long_list_leaves_the_calendar_on_the_screen() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
-        let ctx = |h| Ctx { apps: 0, monitor: 0, w: 1366.0, h };
+        let ctx = |h| Ctx { apps: 0, tray: 0, monitor: 0, w: 1366.0, h };
         assert_eq!(list_height(&st, ctx(1080.0)), LIST, "nothing needs more");
         st.notes = (1..25).map(|id| Note { id, app: "Terminal".into(), aumid: "t".into(), title: format!("{}", id % 5), body: String::new(), at: 0, face: None }).collect();
         for month in [false, true] {
