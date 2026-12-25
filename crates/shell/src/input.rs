@@ -253,9 +253,14 @@ impl App {
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         // Pointing chooses in the switcher only after the cursor has moved.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if self.switch_cursor.is_none() {
-                if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
+        if self.panel() == Some(&What::Switcher) && self.switch_cursor.is_none() {
+            let over = switcher_window(spot.as_ref().map(|s| &s.act));
+            if over != self.st.switch_hover {
+                self.st.switch_hover = over;
+                self.dirty |= topic::VIEW;
+            }
+            if let Some(w) = over {
+                if let Some(i) = self.st.switch.iter().position(|x| *x == w).filter(|i| *i != self.st.selected) {
                     self.st.selected = i;
                     self.dirty |= topic::VIEW;
                 }
@@ -1028,10 +1033,27 @@ impl App {
         self.cancel(Tick::Switcher);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch.clear();
+        self.st.switch_hover = None;
         self.switch_all.clear();
         if self.panel() == Some(&What::Switcher) {
             self.close(false);
         }
+    }
+    pub fn close_window(&mut self, h: isize) {
+        wins::close(h);
+        if self.st.switch.contains(&h) || self.switch_all.contains(&h) {
+            self.st.switch.retain(|x| *x != h);
+            self.switch_all.retain(|x| *x != h);
+            self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+            if self.st.switch_hover == Some(h) {
+                self.st.switch_hover = None;
+            }
+            if self.panel() == Some(&What::Switcher) {
+                self.hover = None;
+            }
+            self.dirty |= topic::VIEW;
+        }
+        self.after(Tick::Windows, 200);
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
@@ -1042,11 +1064,7 @@ impl App {
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.close_window(h);
                 }
                 return;
             }
@@ -1072,12 +1090,17 @@ impl App {
     fn go_switcher(&mut self, dy: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
-            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
-            d(&a.1.r).total_cmp(&d(&b.1.r))
-        });
-        if let Some((i, _)) = best {
+        let cards: Vec<(usize, Rect)> = s
+            .page
+            .out
+            .spots
+            .iter()
+            .filter_map(|spot| match spot.act {
+                Act::Window(h) => self.st.switch.iter().position(|x| *x == h).map(|i| (i, spot.r)),
+                _ => None,
+            })
+            .collect();
+        if let Some(i) = switcher_row_step(&cards, self.st.selected, dy) {
             self.st.selected = i;
             self.dirty |= topic::VIEW;
         }
@@ -1173,6 +1196,25 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+fn switcher_window(act: Option<&Act>) -> Option<isize> {
+    match act {
+        Some(Act::Window(w) | Act::CloseWindow(w)) => Some(*w),
+        _ => None,
+    }
+}
+
+fn switcher_row_step(cards: &[(usize, Rect)], selected: usize, dy: f32) -> Option<usize> {
+    let (_, here) = cards.iter().find(|(i, _)| *i == selected).copied()?;
+    cards
+        .iter()
+        .filter(|(_, r)| (r.y - here.y) * dy > 1.0)
+        .min_by(|a, b| {
+            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
+            d(&a.1).total_cmp(&d(&b.1))
+        })
+        .map(|(i, _)| *i)
+}
+
 fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     match *origin {
         Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
@@ -1205,5 +1247,21 @@ mod tests {
         assert!(pointer_moved(&mut origin, (505, 300)));
         assert_eq!(origin, None);
         assert!(pointer_moved(&mut origin, (500, 300)));
+    }
+
+    #[test]
+    fn switcher_hover_follows_window_and_close_button() {
+        assert_eq!(switcher_window(Some(&Act::Window(42))), Some(42));
+        assert_eq!(switcher_window(Some(&Act::CloseWindow(42))), Some(42));
+        assert_eq!(switcher_window(Some(&Act::Field(Field::Filter))), None);
+        assert_eq!(switcher_window(None), None);
+    }
+
+    #[test]
+    fn switcher_row_step_ignores_non_window_spots() {
+        let cards = [(0, rect(0.0, 0.0, 200.0, 140.0)), (1, rect(210.0, 0.0, 200.0, 140.0)), (2, rect(0.0, 150.0, 200.0, 140.0)), (3, rect(210.0, 150.0, 200.0, 140.0))];
+        assert_eq!(switcher_row_step(&cards, 1, 1.0), Some(3));
+        assert_eq!(switcher_row_step(&cards, 2, -1.0), Some(0));
+        assert_eq!(switcher_row_step(&cards, 0, -1.0), None);
     }
 }

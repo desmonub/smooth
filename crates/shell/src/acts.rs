@@ -121,10 +121,7 @@ impl App {
                 self.close(false);
                 wins::activate(h);
             }
-            Act::CloseWindow(h) => {
-                wins::close(h);
-                self.after(Tick::Windows, 200);
-            }
+            Act::CloseWindow(h) => self.close_window(h),
 
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
