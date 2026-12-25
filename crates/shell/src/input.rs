@@ -352,6 +352,10 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // A tray right-click hands focus over on release, after the click is confirmed.
+        if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
+            self.resume_tray_input(h);
+        }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
         if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
             self.keep_open(h);

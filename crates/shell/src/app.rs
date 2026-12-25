@@ -11,13 +11,14 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme, Tray};
 use smooth_core::devices::{self as gear, Wanted};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
+use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
@@ -81,6 +82,19 @@ pub enum Tick {
     Trim,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
+    /// Give a tray app time to take focus or finish exiting.
+    TrayMenu,
+    /// Icons that came or went have settled.
+    TrayIcons,
+}
+
+struct TrayMenu {
+    window: isize,
+    pid: u32,
+    input: isize,
+    focus: MenuFocus,
+    /// Who gets the keyboard back after the menu of an icon on the bar, where no panel had it.
+    back: Option<isize>,
 }
 
 /// After this many failures the taskbar comes back while we keep trying.
@@ -174,6 +188,9 @@ pub struct App {
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
+    tray_menu: Option<TrayMenu>,
+    /// Background icons the bar has not made room for yet.
+    tray_next: Option<Vec<tray::Icon>>,
     passing: Option<Passing>,
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
@@ -278,6 +295,8 @@ impl App {
             before: 0,
             passing: None,
             active: false,
+            tray_menu: None,
+            tray_next: None,
             covered: vec![],
             reached: vec![],
             revealed: None,
@@ -657,6 +676,12 @@ impl App {
                 }
             }
             Tick::TrayClick => self.tray_click = None,
+            Tick::TrayMenu => self.tray_foreground(true),
+            Tick::TrayIcons => {
+                if let Some(v) = self.tray_next.take() {
+                    self.tray_icons(v);
+                }
+            }
         }
     }
 
@@ -669,6 +694,10 @@ impl App {
                     return;
                 }
                 self.active = on;
+                if self.tray_menu.is_some() {
+                    self.tray_foreground(false);
+                    return;
+                }
                 // Clicking anywhere else closes what is open.
                 if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
                     self.close(false);
@@ -753,7 +782,10 @@ impl App {
         if ACTIVATED.contains(&code) {
             self.activated();
             for s in &self.screens {
-                s.raise();
+                // A tray app's own popup must be free to appear over Quick settings.
+                if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+                    s.raise();
+                }
             }
         }
         self.after(Tick::Windows, 40);
@@ -883,6 +915,7 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
+            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1192,6 +1225,7 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.tray_next = None;
         }
         self.reserve();
     }
@@ -1448,6 +1482,7 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
         // A screen that has just lost its bar cannot show anything.
@@ -1557,6 +1592,7 @@ impl App {
     }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
@@ -1680,18 +1716,87 @@ impl App {
         };
         self.say(&d.name, &text);
     }
+    /// A tray app can only take focus for its menu if the foreground app grants it.
+    pub fn begin_tray_menu(&mut self, input: isize, window: isize, pid: u32, back: Option<isize>) {
+        if pid == 0 || self.run.hands_off {
+            return;
+        }
+        if wins::foreground() != input {
+            win::focus(input);
+        }
+        self.tray_menu = Some(TrayMenu { window, pid, input, focus: MenuFocus::Waiting, back });
+        self.after(Tick::TrayMenu, 500);
+    }
+
+    pub fn resume_tray_input(&mut self, input: isize) {
+        if !self.run.hands_off && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input && menu.back.is_none()) && wins::foreground() != input {
+            win::focus(input);
+        }
+    }
+
+    /// Whose keyboard it is, or was before something of ours took it.
+    pub fn in_front(&self) -> isize {
+        let front = wins::foreground();
+        match self.tray_menu.as_ref().and_then(|m| m.back) {
+            Some(b) => b,
+            None if self.screens.iter().any(|s| s.input == front) => self.before,
+            None => front,
+        }
+    }
+
+    fn clear_tray_menu(&mut self) {
+        self.tray_menu = None;
+        self.cancel(Tick::TrayMenu);
+    }
+
+    fn tray_foreground(&mut self, settled: bool) {
+        let Some(menu) = &mut self.tray_menu else { return };
+        let front = wins::foreground();
+        let foreground = if front == menu.input {
+            Foreground::Panel
+        } else if wins::pid(util::hwnd(front)) == menu.pid {
+            Foreground::Owner
+        } else {
+            Foreground::Elsewhere
+        };
+        match menu.focus.change(foreground, settled, wins::exists(menu.window)) {
+            tray_menu::Action::KeepWaiting => {}
+            tray_menu::Action::TrackOwner => {
+                menu.focus = MenuFocus::App;
+                self.cancel(Tick::TrayMenu);
+            }
+            tray_menu::Action::WaitForExit => self.later(Tick::TrayMenu, 120),
+            tray_menu::Action::Clear => {
+                let back = menu.back;
+                self.clear_tray_menu();
+                if let Some(b) = back.filter(|b| wins::exists(*b)) {
+                    wins::activate(b);
+                }
+            }
+            tray_menu::Action::Close => self.close(false),
+            tray_menu::Action::Restore => {
+                let (input, back) = (menu.input, menu.back);
+                self.clear_tray_menu();
+                if back.is_none() {
+                    win::focus(input);
+                }
+            }
+        }
+    }
+
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
-                let mut icons = self.st.icons.borrow_mut();
-                icons.retain(|k, _| !k.starts_with("tray:"));
-                for (i, t) in v.iter().enumerate() {
-                    let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
-                    icons.insert(format!("tray:{i}"), b);
+                let seen = |v: &[tray::Icon]| v.iter().filter(|i| i.visible()).count();
+                // On the bar all the others move for each that comes or goes. So several at once are
+                // one move, and one that is right back is none.
+                if self.st.cfg.tray() != Tray::Quick && seen(&v) != seen(&self.st.tray) {
+                    self.tray_next = Some(v);
+                    return self.after(Tick::TrayIcons, 400);
                 }
-                drop(icons);
-                self.st.tray = v;
-                self.dirty |= topic::TRAY;
+                self.tray_next = None;
+                self.cancel(Tick::TrayIcons);
+                self.tray_icons(v);
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
@@ -1701,6 +1806,20 @@ impl App {
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None });
                 }
             }
+        }
+    }
+    fn tray_icons(&mut self, v: Vec<tray::Icon>) {
+        let mut icons = self.st.icons.borrow_mut();
+        icons.retain(|k, _| !k.starts_with("tray:"));
+        for (i, t) in v.iter().enumerate() {
+            let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
+            icons.insert(format!("tray:{i}"), b);
+        }
+        drop(icons);
+        self.st.tray = v;
+        self.dirty |= topic::TRAY;
+        if self.panel() == Some(&What::Widget(Island::Tray)) && !self.st.tray.iter().any(tray::Icon::visible) {
+            self.close(true);
         }
     }
     /// Say when a limit is nearly used up, and when it is back.

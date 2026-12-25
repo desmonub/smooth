@@ -425,6 +425,8 @@ pub fn listed_game(exe: &str) -> bool {
 pub enum Change {
     /// Something appeared, disappeared, moved between desktops or was minimised.
     List,
+    /// Another process took the foreground.
+    Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
     Moved,
     /// A taskbar window of Explorer was shown.
@@ -450,7 +452,10 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         let what = match ev {
-            EVENT_SYSTEM_FOREGROUND => return follow(h),
+            EVENT_SYSTEM_FOREGROUND => {
+                follow(h);
+                Change::Foreground
+            }
             EVENT_SYSTEM_MOVESIZEEND if !FOLLOW.load(Relaxed) => return,
             EVENT_SYSTEM_MOVESIZEEND => Change::Moved,
             EVENT_OBJECT_LOCATIONCHANGE => {

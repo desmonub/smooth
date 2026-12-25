@@ -39,6 +39,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                         h => (h + 6.0).min(400.0),
                     },
             ),
+            Island::Tray => super::quick::hidden_size(st, ctx),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -74,6 +75,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             return;
         }
+        What::Widget(Island::Tray) => return super::quick::hidden(ui),
         What::Widget(i) => *i,
         _ => return,
     };

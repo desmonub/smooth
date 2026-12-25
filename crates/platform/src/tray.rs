@@ -13,7 +13,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Icon {
     pub hwnd: isize,
     pub uid: u32,
@@ -26,9 +26,17 @@ pub struct Icon {
 }
 
 impl Icon {
+    /// One that belongs to nobody, for pictures and tests.
+    pub fn made_up(tip: &str, image: Pixels) -> Icon {
+        Icon { tip: tip.into(), image: Some(image.into()), ..Default::default() }
+    }
     /// Volume, network, battery and notifications, which Windows itself puts there.
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
+    }
+    /// Whether there is something of it to show.
+    pub fn visible(&self) -> bool {
+        !self.hidden && !self.of_windows() && self.image.is_some()
     }
 }
 

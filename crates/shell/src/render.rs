@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, Island, Tray};
 use smooth_core::date::Date;
 use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
+/// `what out.png [light] [pl] [scale=1.5] [scroll=200] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -39,6 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         smooth_core::i18n::set_polish(has("pl"));
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
@@ -67,7 +68,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
-            let (w, h, px) = paint(&gfx, &st, &list, scale)?;
+            let (w, h, px) = paint(&gfx, &st, &list, scale, scroll)?;
             let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
             for k in wanted {
                 let i = crate::icons::load(&k).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -106,6 +107,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 n if n.starts_with("shelf-bar") => What::Widget(Island::Shelf),
                 n if n.starts_with("shelf-island") => What::Island(Island::Shelf),
                 _ => What::Home,
+            }
+        }
+        "tray" | "tray-few" | "tray-arrow" | "tray-bar" | "tray-more" | "tray-wide" | "tray-quick" | "tray-settings" => {
+            // As many as fit on the island in a picture, or more.
+            background(st, if name == "tray-few" { 3 } else { 10 - 2 * (name == "tray-bar") as usize });
+            st.cfg.put_tray(if name.ends_with("arrow") || name == "tray" || name == "tray-few" { Tray::Arrow } else { Tray::Bar });
+            match name {
+                "tray" | "tray-few" => What::Widget(Island::Tray),
+                "tray-quick" => What::Quick(Quick::Main),
+                "tray-settings" => What::Settings(Page::Bar),
+                "tray-wide" => {
+                    st.cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Disk, Island::Batteries, Island::Shelf, Island::Tray];
+                    return Some(vec![]);
+                }
+                _ => What::Island(Island::Tray),
             }
         }
         "start" => What::Start,
@@ -225,6 +241,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// Programs that run in the background, with icons that come with Windows.
+fn background(st: &mut State, n: usize) {
+    let names = ["SecurityHealthSystray", "Taskmgr", "mspaint", "notepad", "osk", "Magnify", "charmap", "SnippingTool", "dfrgui", "cleanmgr", "msinfo32", "perfmon"];
+    let icons = names.iter().filter_map(|n| Some(os::tray::Icon::made_up(n, os::apps::icon(&format!(r"C:\Windows\System32\{n}.exe"), 32)?)));
+    st.tray = icons.take(n).collect();
+    for (i, t) in st.tray.iter().enumerate() {
+        let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
+        st.icons.borrow_mut().insert(format!("tray:{i}"), b);
+    }
+}
+
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
 fn copy(st: &mut State) {
     let utc = os::util::now();
@@ -295,7 +322,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, tray: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -386,7 +413,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 }
 
 /// One view the way the compositor would show it.
-pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f32) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
@@ -415,7 +442,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            p.inner(rect(r.x, r.y - scroll, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -431,9 +458,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
-fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
+fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, tray: if st.cfg.tray() == Tray::Bar { 8 } else { 0 }, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -454,13 +481,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
                     glass(p, st, r, views::radius(&what, r.h));
-                    view(p, st, ctx, &what, r);
+                    view(p, st, ctx, &what, r, scroll);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
                 glass(p, st, r, views::radius(x, r.h));
-                view(p, st, ctx, x, r);
+                view(p, st, ctx, x, r, scroll);
             }
         }
     })?;

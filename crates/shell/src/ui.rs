@@ -36,6 +36,7 @@ pub mod g {
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
+    pub const UP: char = '\u{E70E}';
     pub const DOWN: char = '\u{E70D}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
@@ -186,6 +187,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
+    /// How many background icons are on the bar themselves; the rest are behind the arrow.
+    pub tray: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
