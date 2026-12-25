@@ -10,7 +10,7 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::{quickadd, Rect};
+use smooth_core::{folders, quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,26 @@ impl App {
                     v.push(id);
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
+            }
+            Act::Folder(name) => {
+                // A name that is being written counts.
+                self.set_field(Some(Field::Search));
+                self.st.folder = name;
+                self.dirty |= topic::VIEW;
+            }
+            Act::FolderNew(id) => {
+                let name = folders::unused(&self.st.cfg.search.folders, tr("New folder"));
+                self.set(|c| folders::put(&mut c.search.folders, &id, Some(&name)));
+                self.act(Act::FolderName(name), at);
+            }
+            Act::FolderName(name) => {
+                self.st.drafts.insert(Field::Search, TextBox::default());
+                self.edited(Field::Search);
+                self.act(Act::Folder(Some(name.clone())), at);
+                let mut t = TextBox::new(&name);
+                t.select_all();
+                self.st.drafts.insert(Field::Folder, t);
+                self.set_field(Some(Field::Folder));
             }
             Act::Uninstall(id) => {
                 self.expect();
@@ -577,6 +597,7 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Folder => self.set_field(Some(Field::Search)),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -590,6 +611,16 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::Folder => {
+                let Some(old) = self.st.folder.clone().filter(|o| !t.is_empty() && *o != t) else { return };
+                let mut free = false;
+                self.set(|c| free = folders::rename(&mut c.search.folders, &old, &t));
+                if free {
+                    self.st.folder = Some(t);
+                } else {
+                    self.say(tr("There is already a folder with this name"), &t);
+                }
             }
             _ => {}
         }
