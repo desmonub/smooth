@@ -1525,6 +1525,7 @@ impl App {
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
+                self.st.fold();
             }
             What::Quick(q) => {
                 self.st.mode = power::mode();

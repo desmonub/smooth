@@ -200,14 +200,20 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
-                self.dismiss(id);
+                self.dismiss(&[id]);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
             }
-            Act::NoteDismiss(id) => self.dismiss(id),
+            Act::NoteDismiss(ids) => self.dismiss(&ids),
+            Act::Unfold(key) => {
+                if !self.st.unfolded.remove(&key) {
+                    self.st.unfolded.insert(key);
+                }
+                self.dirty |= topic::VIEW;
+            }
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -454,12 +460,14 @@ impl App {
             self.close(true);
         }
     }
-    fn dismiss(&mut self, id: u32) {
-        if id != 0 {
-            let _ = self.to.notes.send(notify::Cmd::Remove(id));
-            self.st.notes.retain(|n| n.id != id);
+    fn dismiss(&mut self, ids: &[u32]) {
+        // Our own messages have no number, and Windows does not know them.
+        let known: Vec<u32> = ids.iter().copied().filter(|id| *id != 0).collect();
+        if !known.is_empty() {
+            self.st.notes.retain(|n| !known.contains(&n.id));
+            let _ = self.to.notes.send(notify::Cmd::Remove(known));
         }
-        if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
+        if self.st.toast.as_ref().is_some_and(|t| ids.contains(&t.note.id)) {
             self.st.toast = None;
         }
         self.dirty |= topic::NOTES;

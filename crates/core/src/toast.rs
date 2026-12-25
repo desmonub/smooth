@@ -1,4 +1,5 @@
-//! What a notification says and shows, taken from its original text (XML).
+//! What a notification says and shows, taken from its original text (XML), and how many of them are put in order.
+use std::collections::HashSet;
 
 /// The words in it, one entry for each piece of text that is not empty.
 pub fn lines(xml: &str) -> Vec<String> {
@@ -77,6 +78,56 @@ fn is_link(s: &str) -> bool {
     // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+}
+
+/// Everything one program has sent, as places in the list it was made from, newest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    /// What opens it.
+    pub key: String,
+    pub all: Vec<usize>,
+    pub open: bool,
+    /// The same by title: those that repeat are one stack.
+    pub stacks: Vec<Stack>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stack {
+    pub key: String,
+    pub all: Vec<usize>,
+    pub open: bool,
+}
+impl Group {
+    /// What is listed in it while it is open: the newest of each stack, and the rest of the stacks that are open.
+    pub fn listed(&self) -> impl Iterator<Item = (usize, Option<&Stack>)> {
+        self.stacks.iter().flat_map(|s| {
+            let more = if s.open { &s.all[1..] } else { &[] };
+            std::iter::once((s.all[0], Some(s).filter(|s| s.all.len() > 1))).chain(more.iter().map(|i| (*i, None)))
+        })
+    }
+}
+
+/// Put notifications together by who sent them. `list` has the sender and the title of each, newest first,
+/// and `open` the keys of what was opened. Whoever sent something last comes first.
+pub fn group(list: &[(String, &str)], open: &HashSet<String>) -> Vec<Group> {
+    let mut out: Vec<Group> = vec![];
+    for (i, (from, title)) in list.iter().enumerate() {
+        let at = out.iter().position(|g| g.key == *from).unwrap_or_else(|| {
+            out.push(Group { key: from.clone(), all: vec![], open: open.contains(from), stacks: vec![] });
+            out.len() - 1
+        });
+        let g = &mut out[at];
+        g.all.push(i);
+        let key = format!("{from}\n{title}");
+        match g.stacks.iter_mut().find(|s| s.key == key) {
+            Some(s) => s.all.push(i),
+            None => g.stacks.push(Stack { open: open.contains(&key), key, all: vec![i] }),
+        }
+    }
+    // With one title for all of them the group is the stack already.
+    for g in out.iter_mut().filter(|g| g.stacks.len() == 1) {
+        g.stacks = g.all.iter().map(|i| Stack { key: String::new(), all: vec![*i], open: false }).collect();
+    }
+    out
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -163,6 +214,34 @@ mod tests {
         assert_eq!(face(r#"<toast><image placement="hero" src="C:\a.png"/><image placement="appLogoOverride" hint-crop="circle" src="C:\b &amp; c.png"/></toast>"#), f(r"C:\b & c.png", true));
         assert_eq!(face("<image src='file:///C%3A%5CTemp%5Cz%C4%85b.png' placement = 'appLogoOverride'/>"), f(r"C:\Temp\ząb.png", false));
         assert_eq!(face(r#"<image id="1" placement="appLogoOverride" src="C:\Temp/x"/>"#), f(r"C:\Temp\x", false));
+    }
+    fn sent(list: &[(&str, &'static str)]) -> Vec<(String, &'static str)> {
+        list.iter().map(|(a, t)| (a.to_string(), *t)).collect()
+    }
+    #[test]
+    fn one_group_for_each_sender() {
+        let list = sent(&[("mail", "Ola"), ("build", "done"), ("mail", "Jan"), ("build", "failed"), ("build", "done"), ("clock", "Tea")]);
+        let g = group(&list, &HashSet::new());
+        assert_eq!(g.iter().map(|g| (g.key.as_str(), g.all.clone())).collect::<Vec<_>>(), [("mail", vec![0, 2]), ("build", vec![1, 3, 4]), ("clock", vec![5])], "the newest sender first");
+        assert!(g.iter().all(|g| !g.open));
+        assert_eq!(g[1].stacks.iter().map(|s| s.all.clone()).collect::<Vec<_>>(), [vec![1, 4], vec![3]], "the same title again is one stack");
+        assert!(group(&[], &HashSet::new()).is_empty());
+    }
+    #[test]
+    fn opens_groups_and_stacks() {
+        let list = sent(&[("build", "done"), ("mail", "done"), ("build", "failed"), ("build", "done"), ("build", "done")]);
+        let of = |open: &[&str]| {
+            let g = group(&list, &open.iter().map(|k| k.to_string()).collect());
+            (g[0].open, g[1].open, g[0].listed().map(|(i, s)| (i, s.map_or(1, |s| s.all.len()))).collect::<Vec<_>>())
+        };
+        assert_eq!(of(&["build"]), (true, false, vec![(0, 3), (2, 1)]));
+        // The same title from somebody else is something else.
+        assert_eq!(of(&["build", "build\ndone", "gone"]), (true, false, vec![(0, 3), (3, 1), (4, 1), (2, 1)]));
+    }
+    #[test]
+    fn one_title_needs_no_stack() {
+        let g = group(&sent(&[("chat", "Ola"), ("chat", "Ola"), ("chat", "Ola")]), &["chat".to_string()].into());
+        assert_eq!(g[0].listed().collect::<Vec<_>>(), [(0, None), (1, None), (2, None)]);
     }
     #[test]
     fn finds_where_a_click_leads() {

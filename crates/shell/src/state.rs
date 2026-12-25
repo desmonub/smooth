@@ -11,6 +11,7 @@ use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
+use smooth_core::toast::{group, Group};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -180,7 +181,9 @@ pub enum Act {
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
-    NoteDismiss(u32),
+    NoteDismiss(Vec<u32>),
+    /// Open a group of notifications, or close it again.
+    Unfold(String),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -372,6 +375,8 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// Which groups of them are open.
+    pub unfolded: HashSet<String>,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
@@ -456,6 +461,7 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            unfolded: Default::default(),
             toast: None,
             code: None,
             shot: None,
@@ -533,6 +539,19 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+    }
+    /// The notifications by who sent them.
+    pub fn groups(&self) -> Vec<Group> {
+        let from = |n: &os::notify::Note| Some(self.sender(n)).filter(|s| !s.is_empty()).unwrap_or_else(|| n.app.clone());
+        group(&self.notes.iter().map(|n| (from(n), n.title.as_str())).collect::<Vec<_>>(), &self.unfolded)
+    }
+    /// The lists of Home as they are when it opens: everything, and folded up unless it is all from one program.
+    pub fn fold(&mut self) {
+        self.sort = Sort::All;
+        self.unfolded.clear();
+        if let [one] = &self.groups()[..] {
+            self.unfolded.insert(one.key.clone());
+        }
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
