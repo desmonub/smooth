@@ -302,13 +302,16 @@ fn device(ui: &mut Ui, r: Rect, d: &Device) {
     ui.p.icon(device_glyph(d.kind), rect(q.x, q.y, 24.0, 20.0), 16.0, c.dim);
     let mut t = q.cut_top(20.0);
     t.cut_left(30.0);
-    let left = charge(&d.charge);
+    let left = charge(ui.st, &d.charge);
     let w = ui.p.measure(&left, 13.0, 600) + 4.0;
     ui.right(&left, t.cut_right(w), 13.0, 600, if d.charge.low() { charge_color(&c, &d.charge) } else { c.text });
     if d.charge.charging {
         ui.p.icon(g::BOLT, t.cut_right(18.0), 12.0, c.good);
     }
     ui.text(&d.name, t, 13.0, 600, c.text);
+    if let Some(why) = about(ui.st, &d.charge) {
+        ui.spot(r, &format!("{}, {left}", d.name), 16.0, Act::None).tip = Some(why.into());
+    }
     let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
     ui.p.fill(b, 3.5, c.track);
     ui.p.fill(rect(b.x, b.y, (b.w * d.charge.level as f32 / 100.0).max(7.0), b.h), 3.5, charge_color(&c, &d.charge));

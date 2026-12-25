@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, Island};
+use smooth_core::config::{Ai, BatteryShow, Count, Detail, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::devices::{self, Charge};
 use smooth_core::feeds::Sky;
@@ -97,7 +97,13 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Batteries => st.devices.iter().map(|d| format!("{} {}", d.name, charge(&d.charge))).collect::<Vec<_>>().join(", "),
+        Island::Batteries => {
+            let all = st.devices.iter().map(|d| format!("{} {}", d.name, charge(st, &d.charge))).collect::<Vec<_>>().join(", ");
+            match st.devices.iter().find_map(|d| about(st, &d.charge)) {
+                Some(why) => format!("{all}. {why}"),
+                None => all,
+            }
+        }
         _ => String::new(),
     }
 }
@@ -195,15 +201,13 @@ pub fn device_glyph(k: devices::Kind) -> char {
         devices::Kind::Other => g::BLUETOOTH,
     }
 }
-/// What is left, as well as it is known.
-pub fn charge(b: &Charge) -> String {
-    match b.level {
-        l if !b.rough => format!("{l}%"),
-        0..=10 => tr("Nearly empty").into(),
-        11..=Charge::LOW => tr("Low").into(),
-        21..=80 => tr("Medium").into(),
-        _ => tr("Full").into(),
-    }
+/// What is left, as well as it is known and as the settings want it said.
+pub fn charge(st: &State, b: &Charge) -> String {
+    b.says(st.cfg.batteries.steps_as_numbers)
+}
+/// Why a number of this device has a mark before it, if it does.
+pub fn about(st: &State, b: &Charge) -> Option<&'static str> {
+    (b.rough && st.cfg.batteries.steps_as_numbers).then(|| tr("~ is an estimate: only four steps are reported"))
 }
 pub fn charge_color(c: &Palette, b: &Charge) -> Color {
     match b.level {
@@ -417,12 +421,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
         Island::Batteries => {
+            let numbers = st.cfg.batteries.show == BatteryShow::Numbers;
             for (n, d) in st.devices.iter().take(5).enumerate() {
                 f.gap(if n > 0 { 7.0 } else { 0.0 });
                 f.add(24.0, |ui, r| {
                     ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, d.charge.level as f32 / 100.0, charge_color(&c, &d.charge), c.track);
                     ui.p.icon(device_glyph(d.kind), r, 11.0, if d.charge.low() { c.text } else { c.dim });
                 });
+                if numbers {
+                    f.gap(5.0);
+                    f.sized(&charge(st, &d.charge), "88%", 13.0, 600, c.text);
+                    f.gap(2.0);
+                }
             }
             match &st.devices[..] {
                 [] => {
@@ -430,9 +440,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(7.0);
                     f.text(tr("Nothing connected"), 12.5, 400, c.dim);
                 }
-                [d] => {
+                [d] if !numbers => {
                     f.gap(8.0);
-                    f.sized(&charge(&d.charge), "88%", 13.0, 600, c.text);
+                    f.sized(&charge(st, &d.charge), "88%", 13.0, 600, c.text);
                 }
                 _ => return f.gap(10.0),
             }

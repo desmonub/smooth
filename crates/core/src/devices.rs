@@ -1,5 +1,6 @@
 //! What runs on a battery next to the computer: controllers, mice, keyboards, headphones. How to read
 //! what they answer, which of two answers to believe, and when one of them is worth a word.
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +25,13 @@ impl Kind {
                 _ => Kind::Other,
             },
             _ => Kind::Other,
+        }
+    }
+    /// An Xbox pad that does not say what it is must still be one, or XInput lists it a second time.
+    pub fn or_by_name(self, name: &str) -> Kind {
+        match self {
+            Kind::Other if name.to_lowercase().contains("xbox") => Kind::Pad,
+            k => k,
         }
     }
     /// From what a Bluetooth LE device says it looks like.
@@ -52,6 +60,18 @@ impl Charge {
 
     pub fn low(&self) -> bool {
         self.level <= Self::LOW && !self.charging
+    }
+    /// What is left, as well as it is known. A percentage that was reported is shown as it is. Where only steps
+    /// are known it is a word, or with `numbers` the number the bar is drawn with, marked as an estimate.
+    pub fn says(&self, numbers: bool) -> String {
+        match self.level {
+            l if !self.rough => format!("{l}%"),
+            l if numbers => format!("~{l}%"),
+            0..=10 => tr("Nearly empty").into(),
+            11..=Self::LOW => tr("Low").into(),
+            21..=80 => tr("Medium").into(),
+            _ => tr("Full").into(),
+        }
     }
 }
 
@@ -119,6 +139,11 @@ impl Warner {
     /// A low battery has not been mentioned yet: ask again with the same list once it can be heard.
     pub fn waiting(&self) -> bool {
         self.waiting
+    }
+
+    /// The list changed because of the settings, so who turns up in the next one was not switched on just now.
+    pub fn start_over(&mut self) {
+        self.here = None;
     }
 
     /// The most urgent first. Without `aloud` nobody would see it: a low battery then waits, the rest is no news later.
@@ -351,6 +376,35 @@ mod tests {
         w.news(&[], ALL, true);
         w.news(&d, ALL, false);
         assert!(w.news(&d, ALL, true).is_empty(), "too late to say so");
+    }
+    #[test]
+    fn steps_are_words_until_numbers_are_asked_for() {
+        assert_eq!([0, 1, 2, 3].map(|s| xbox(s).says(false)), ["Nearly empty", "Low", "Medium", "Full"]);
+        assert_eq!([0, 1, 2, 3].map(|s| xbox(s).says(true)), ["~5%", "~20%", "~60%", "~100%"]);
+        let exact = Charge { level: 60, rough: false, charging: true };
+        assert_eq!([exact.says(false), exact.says(true)], ["60%", "60%"]);
+        // What is written is what the bar is drawn with.
+        for c in [xbox(2), logitech(UNIFIED, &[0, 2, 0, 0]).unwrap(), logitech(UNIFIED, &[79, 8, 0, 0]).unwrap()] {
+            assert_eq!(c.says(true).trim_matches(['~', '%']), c.level.to_string());
+        }
+    }
+    #[test]
+    fn steps_run_low_like_numbers() {
+        let at = |step, low| Warner::default().news(&[Device { charge: xbox(step), ..device("Pad", Kind::Pad, 0) }], Wanted { low, ..ALL }, true).len();
+        assert_eq!([at(0, 10), at(1, 10), at(1, 20), at(2, 30)], [1, 0, 1, 0]);
+    }
+    #[test]
+    fn a_changed_setting_switches_nothing_on() {
+        let mut w = Warner::default();
+        let d = [device("Pad", Kind::Pad, 80)];
+        w.news(&[], ALL, true);
+        w.start_over();
+        assert!(w.news(&d, ALL, true).is_empty());
+    }
+    #[test]
+    fn an_xbox_pad_is_a_pad() {
+        assert_eq!(Kind::Other.or_by_name("Xbox Wireless Controller"), Kind::Pad);
+        assert_eq!([Kind::Headphones.or_by_name("Xbox Wireless Headset"), Kind::Other.or_by_name("Speaker")], [Kind::Headphones, Kind::Other]);
     }
     #[test]
     fn says_when_it_is_full() {
