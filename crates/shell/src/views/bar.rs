@@ -97,6 +97,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Shelf => plural(st.stash.shelf().count() as u64, "thing", "things", ["rzecz", "rzeczy", "rzeczy"]),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", d.name, charge(&d.charge))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -136,6 +137,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::Batteries => w("Batteries"),
+        Island::Shelf => w("Shelf"),
         Island::Status | Island::Apps => None,
     }
 }
@@ -435,6 +437,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&charge(&d.charge), "88%", 13.0, 600, c.text);
                 }
                 _ => return f.gap(10.0),
+            }
+        }
+        Island::Shelf => {
+            let (n, over) = (st.stash.shelf().count(), st.over);
+            // While something is being dragged it shows where that can go.
+            if let (true, Some(ui)) = (over, &mut f.ui) {
+                let r = ui.p.area();
+                ui.p.fill(r, r.h / 2.0, c.accent.alpha(0.22));
+            }
+            f.icon(g::SHELF, 17.0, if over || n > 0 { c.text } else { c.dim });
+            if n > 0 {
+                f.gap(8.0);
+                f.text(&n.to_string(), 13.0, 600, c.text);
             }
         }
         Island::Wallpaper => {

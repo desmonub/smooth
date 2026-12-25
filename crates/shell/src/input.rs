@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::Island;
+use smooth_core::config::{Island, Shelf};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -1106,15 +1106,22 @@ impl App {
             Some((x, y)) => {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
-                let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                let home = &self.st.cfg.home;
-                let to = if home.shelf { Tab::Shelf } else { Tab::Stash };
-                if self.panel() == Some(&What::Home) && self.st.tab != to && (home.shelf || home.stash) {
+                let over = self.screens[n].hit(&self.st, x, y).map(|h| h.0);
+                let (shelf, on_pill) = (self.st.cfg.shelf(), over == Some(Slot::Bar(Island::Pill)));
+                let to = if shelf == Shelf::Pill { Tab::Shelf } else { Tab::Stash };
+                let opens = shelf == Shelf::Pill || self.st.cfg.home.stash;
+                if self.panel() == Some(&What::Home) && self.st.tab != to && opens {
                     self.st.tab = to;
                     self.dirty |= topic::VIEW;
                 }
-                let home = &self.st.cfg.home;
-                if on_pill && self.shown.panel.is_none() && (home.shelf || home.stash) {
+                if shelf == Shelf::Bar {
+                    // It has a place of its own, and the pill leads there too.
+                    if (on_pill || over == Some(Slot::Bar(Island::Shelf))) && self.shown.panel.is_none() {
+                        if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Shelf)) {
+                            self.open_soft(What::Widget(Island::Shelf), m, r);
+                        }
+                    }
+                } else if on_pill && self.shown.panel.is_none() && opens {
                     (self.st.tab, self.st.day) = (to, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);
@@ -1136,7 +1143,7 @@ impl App {
         self.hold_over(false);
         let what = if files.is_empty() { text.filter(|t| !t.trim().is_empty()).map(StashKind::Text) } else { Some(StashKind::Files(files)) };
         match what {
-            Some(k) if self.st.cfg.home.shelf => self.shelve(k),
+            Some(k) if self.st.cfg.shelf() != Shelf::Off => self.shelve(k),
             Some(k) => self.keep(k),
             None => {}
         }

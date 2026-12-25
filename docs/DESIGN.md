@@ -141,7 +141,7 @@ that switch alone, because older games cannot read those.
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
 
-The shelf is part of the same list. What was dropped on the pill is marked (`StashItem::shelf`), so it is opened, copied and dragged by
+The shelf is part of the same list. It is a tab in what the pill opens, or an island of its own, never both (`Config::shelf`). What was dropped on it is marked (`StashItem::shelf`), so it is opened, copied and dragged by
 the same code, but it does not grow old and is not swept away with the rest. A file on it is only a path: the file stays where it is.
 
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only

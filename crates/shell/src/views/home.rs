@@ -3,6 +3,7 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::config::Shelf;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::{Stash, StashItem, StashKind};
@@ -16,7 +17,7 @@ const COLS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.shelf, Tab::Shelf), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (st.cfg.shelf() == Shelf::Pill, Tab::Shelf), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -110,15 +111,12 @@ pub fn draw(ui: &mut Ui) {
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
-        if on == Tab::Shelf && (st.over || rows == 0) {
-            ui.p.fill(list, 16.0, if st.over { c.accent.alpha(0.14) } else { c.well });
-            ui.p.stroke(list, 16.0, if st.over { 1.6 } else { 1.0 }, if st.over { c.accent } else { c.line });
-        }
-        if rows == 0 {
+        if on == Tab::Shelf {
+            shelf(ui, list);
+        } else if rows == 0 {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Shelf if st.over => ui.empty(list, g::SHELF, tr("Let go to keep it here"), ""),
-                Tab::Shelf => ui.empty(list, g::SHELF, tr("Drop files here"), tr("Drag them out anytime, click to open or copy")),
+                Tab::Shelf => {}
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -129,7 +127,6 @@ pub fn draw(ui: &mut Ui) {
             }
         } else {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            let list = if on == Tab::Shelf { list.inset(3.0, 3.0) } else { list };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
@@ -286,23 +283,7 @@ pub fn body(ui: &mut Ui) {
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
-        Tab::Shelf => {
-            let all: Vec<&StashItem> = st.stash.shelf().collect();
-            for row in all.chunks(COLS) {
-                for (i, r) in row.iter().zip(a.cut_top(h).columns(COLS, 2.0)) {
-                    shelved(ui, i, r.inset(1.0, 1.0));
-                }
-            }
-            let files = all.iter().filter(|i| matches!(i.kind, StashKind::Files(_))).count();
-            let cells = a.center(a.w.min(340.0), 28.0).columns(if files > 1 { 2 } else { 1 }, 8.0);
-            if files > 1 {
-                // A click copies them, a drag takes them along.
-                ui.button(cells[0], None, tr("Copy or drag all files"), Kind::Quiet, Act::StashCopy(Stash::WHOLE_SHELF)).take = Some(Stash::WHOLE_SHELF);
-            }
-            if let Some(r) = cells.last() {
-                ui.button(r.center(r.w.min(166.0), 28.0), None, tr("Clear the shelf"), Kind::Quiet, Act::ShelfClear);
-            }
-        }
+        Tab::Shelf => shelf_body(ui),
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
                 let mut r = a.cut_top(h);
@@ -338,6 +319,49 @@ pub fn body(ui: &mut Ui) {
             }
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
+    }
+}
+
+/// Everything on the shelf, or the place to drop it. The pill and the island show the same one.
+pub fn shelf(ui: &mut Ui, list: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let height = shelf_height(st);
+    if st.over || height == 0.0 {
+        ui.p.fill(list, 16.0, if st.over { c.accent.alpha(0.14) } else { c.well });
+        ui.p.stroke(list, 16.0, if st.over { 1.6 } else { 1.0 }, if st.over { c.accent } else { c.line });
+    }
+    if height > 0.0 {
+        ui.out.body = Some((list.inset(3.0, 3.0), height));
+    } else if st.over {
+        ui.empty(list, g::SHELF, tr("Let go to keep it here"), "");
+    } else {
+        ui.empty(list, g::SHELF, tr("Drop files here"), tr("Drag them out anytime, click to open or copy"));
+    }
+}
+/// How much room all of it takes; nothing when it is empty.
+pub fn shelf_height(st: &State) -> f32 {
+    match rows(st, Tab::Shelf) {
+        0 => 0.0,
+        n => n as f32 * row_height(Tab::Shelf) + 34.0,
+    }
+}
+pub fn shelf_body(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.p.area();
+    let all: Vec<&StashItem> = st.stash.shelf().collect();
+    for row in all.chunks(COLS) {
+        for (i, r) in row.iter().zip(a.cut_top(row_height(Tab::Shelf)).columns(COLS, 2.0)) {
+            shelved(ui, i, r.inset(1.0, 1.0));
+        }
+    }
+    let files = all.iter().filter(|i| matches!(i.kind, StashKind::Files(_))).count();
+    let cells = a.center(a.w.min(340.0), 28.0).columns(if files > 1 { 2 } else { 1 }, 8.0);
+    if files > 1 {
+        // A click copies them, a drag takes them along.
+        ui.button(cells[0], None, tr("Copy or drag all files"), Kind::Quiet, Act::StashCopy(Stash::WHOLE_SHELF)).take = Some(Stash::WHOLE_SHELF);
+    }
+    if let Some(r) = cells.last() {
+        ui.button(r.center(r.w.min(166.0), 28.0), None, tr("Clear the shelf"), Kind::Quiet, Act::ShelfClear);
     }
 }
 

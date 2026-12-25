@@ -94,15 +94,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Notes;
             What::Home
         }
-        "shelf" | "shelf-empty" | "shelf-over" => {
+        "shelf" | "shelf-empty" | "shelf-over" | "shelf-bar" | "shelf-bar-empty" | "shelf-bar-over" | "shelf-island" | "shelf-island-over" => {
             st.tab = Tab::Shelf;
-            if name != "shelf-empty" {
+            if !name.ends_with("empty") {
                 let f = |n: &str| format!(r"C:\Windows\{n}");
                 st.stash.shelve(StashKind::Text("Meet at the north entrance, 13:00".into()), 0);
                 st.stash.shelve(StashKind::Files(["Web\\Screen\\img105.jpg", "notepad.exe", "Web", "win.ini"].map(f).to_vec()), 0);
             }
-            st.over = name == "shelf-over";
-            What::Home
+            st.over = name.ends_with("over");
+            match name {
+                n if n.starts_with("shelf-bar") => What::Widget(Island::Shelf),
+                n if n.starts_with("shelf-island") => What::Island(Island::Shelf),
+                _ => What::Home,
+            }
         }
         "start" => What::Start,
         "search" => {

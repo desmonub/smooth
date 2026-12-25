@@ -96,11 +96,25 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Batteries,
+    Shelf,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Batteries];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Batteries,
+        Island::Shelf,
+    ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -216,6 +230,21 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
+    /// At how many percent a battery is worth a word; 0 is never.
+    pub battery_low: u8,
+    /// Also when a controller or headphones are switched on, and when something is fully charged.
+    pub battery_on: bool,
+    pub battery_full: bool,
+}
+
+/// Where the shelf is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    Off,
+    /// A tab in what the pill opens.
+    Pill,
+    /// An island of its own.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -317,7 +346,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![], battery_low: 20, battery_on: true, battery_full: true }
     }
 }
 impl Default for Games {
@@ -346,6 +375,22 @@ impl Ai {
     }
 }
 impl Config {
+    /// An island of the shelf takes the place of its tab, so that it is never in two places.
+    pub fn shelf(&self) -> Shelf {
+        match self.home.shelf {
+            _ if self.bar.order.contains(&Island::Shelf) => Shelf::Bar,
+            true => Shelf::Pill,
+            false => Shelf::Off,
+        }
+    }
+    pub fn put_shelf(&mut self, to: Shelf) {
+        self.home.shelf = to != Shelf::Off;
+        if to != Shelf::Bar {
+            self.bar.order.retain(|i| *i != Island::Shelf);
+        } else if self.shelf() != Shelf::Bar {
+            self.bar.order.push(Island::Shelf);
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -428,6 +473,20 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn the_shelf_is_in_one_place() {
+        let mut c = Config::default();
+        assert_eq!(c.shelf(), Shelf::Pill);
+        for to in [Shelf::Bar, Shelf::Bar, Shelf::Pill, Shelf::Bar, Shelf::Off, Shelf::Pill] {
+            c.put_shelf(to);
+            assert_eq!(c.shelf(), to);
+            assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Shelf).count(), (to == Shelf::Bar) as usize);
+        }
+        // Its island switched off by hand, it is back in the pill.
+        c.put_shelf(Shelf::Bar);
+        c.bar.order.pop();
+        assert_eq!(c.shelf(), Shelf::Pill);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

@@ -49,7 +49,6 @@ pub struct Charge {
 }
 impl Charge {
     pub const LOW: u8 = 20;
-    const FINE: u8 = 30;
 
     pub fn low(&self) -> bool {
         self.level <= Self::LOW && !self.charging
@@ -82,15 +81,62 @@ pub fn merge(found: Vec<Device>) -> Vec<Device> {
     out
 }
 
-/// Remembers who has been spoken about, so that each is told about once for every time it runs low.
+/// What there is to say about a battery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum News {
+    Low,
+    Full,
+    /// Switched on just now.
+    Here,
+}
+/// What someone wants to hear about: from how many percent down, 0 for never, and the other two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub low: u8,
+    pub full: bool,
+    pub here: bool,
+}
+
+/// Remembers what has been said, so that nothing is said twice.
 #[derive(Default)]
-pub struct Warner(HashSet<String>);
+pub struct Warner {
+    low: HashSet<String>,
+    filling: HashSet<String>,
+    /// Who was there the last time; nobody has looked yet when it is none.
+    here: Option<HashSet<String>>,
+}
 impl Warner {
-    pub fn news<'a>(&mut self, all: &'a [Device]) -> Vec<&'a Device> {
-        for d in all.iter().filter(|d| d.charge.charging || d.charge.level >= Charge::FINE) {
-            self.0.remove(&d.name);
+    /// How far above the limit a battery has to climb before it can run low again.
+    const CLIMB: u8 = 10;
+
+    /// The most urgent first. Without `aloud` nobody would see it: a low battery then waits, the rest is no news later.
+    pub fn news<'a>(&mut self, all: &'a [Device], want: Wanted, aloud: bool) -> Vec<(News, &'a Device)> {
+        let mut out = vec![];
+        for d in all {
+            let c = &d.charge;
+            if c.charging || c.level >= want.low.saturating_add(Self::CLIMB) {
+                self.low.remove(&d.name);
+            }
+            let low = c.level <= want.low && want.low > 0 && !c.charging && aloud && self.low.insert(d.name.clone());
+            let full = c.level == 100 && self.filling.remove(&d.name);
+            match c.level {
+                0..=99 if c.charging => _ = self.filling.insert(d.name.clone()),
+                0..=99 => _ = self.filling.remove(&d.name),
+                _ => {}
+            }
+            // Mice and keyboards wake up all day long; these two are switched on by somebody.
+            let here = matches!(d.kind, Kind::Pad | Kind::Headphones) && self.here.as_ref().is_some_and(|h| !h.contains(&d.name));
+            let news = match () {
+                _ if low => News::Low,
+                _ if full && want.full && aloud => News::Full,
+                _ if here && want.here && aloud => News::Here,
+                _ => continue,
+            };
+            out.push((news, d));
         }
-        all.iter().filter(|d| d.charge.low() && self.0.insert(d.name.clone())).collect()
+        self.here = Some(all.iter().map(|d| d.name.clone()).collect());
+        out.sort_by_key(|(n, d)| (*n, d.charge.level));
+        out
     }
 }
 
@@ -169,25 +215,72 @@ mod tests {
         Device { name: name.into(), kind, charge: Charge { level, rough: false, charging: false } }
     }
 
+    const ALL: Wanted = Wanted { low: 20, full: true, here: true };
+
     #[test]
     fn says_it_once_until_it_was_charged() {
         let mut w = Warner::default();
         let mut d = [device("Mouse", Kind::Mouse, 21), device("Pad", Kind::Pad, 9)];
-        assert_eq!(w.news(&d).iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Pad"]);
+        assert_eq!(w.news(&d, ALL, true).iter().map(|(n, d)| (*n, d.name.as_str())).collect::<Vec<_>>(), [(News::Low, "Pad")]);
         d[0].charge.level = 20;
-        assert_eq!(w.news(&d).len(), 1);
-        assert!(w.news(&d).is_empty());
+        assert_eq!(w.news(&d, ALL, true).len(), 1);
+        assert!(w.news(&d, ALL, true).is_empty());
         d[0].charge.level = 25;
-        w.news(&d);
+        w.news(&d, ALL, true);
         d[0].charge.level = 20;
-        assert!(w.news(&d).is_empty(), "a number that wavers is no news");
+        assert!(w.news(&d, ALL, true).is_empty(), "a number that wavers is no news");
         d[1].charge.charging = true;
-        assert!(w.news(&d).is_empty());
+        assert!(w.news(&d, ALL, true).is_empty());
         d[1].charge.charging = false;
-        assert_eq!(w.news(&d).len(), 1, "unplugged too early");
+        assert_eq!(w.news(&d, ALL, true).len(), 1, "unplugged too early");
         // Switched off and on again, it is still the same battery.
-        w.news(&[]);
-        assert!(w.news(&d).is_empty());
+        w.news(&[], ALL, true);
+        assert_eq!(w.news(&d, ALL, true).iter().map(|n| n.0).collect::<Vec<_>>(), [News::Here]);
+    }
+    #[test]
+    fn asks_at_the_limit_that_was_chosen() {
+        let d = [device("Mouse", Kind::Mouse, 28)];
+        let at = |low| Warner::default().news(&d, Wanted { low, ..ALL }, true).len();
+        assert_eq!([at(0), at(20), at(30)], [0, 0, 1]);
+        assert!(Warner::default().news(&[device("Mouse", Kind::Mouse, 0)], Wanted { low: 0, ..ALL }, true).is_empty());
+    }
+    #[test]
+    fn a_low_battery_waits_until_somebody_looks() {
+        let mut w = Warner::default();
+        let d = [device("Pad", Kind::Pad, 9)];
+        assert!(w.news(&d, ALL, false).is_empty());
+        assert_eq!(w.news(&d, ALL, true), [(News::Low, &d[0])]);
+    }
+    #[test]
+    fn greets_what_was_switched_on() {
+        let mut w = Warner::default();
+        let d = [device("Pad", Kind::Pad, 80), device("Mouse", Kind::Mouse, 80)];
+        assert!(w.news(&d[1..], ALL, true).is_empty());
+        assert_eq!(w.news(&d, ALL, true), [(News::Here, &d[0])]);
+        assert!(w.news(&d, ALL, true).is_empty());
+        assert!(w.news(&d[..1], ALL, true).is_empty());
+        assert!(w.news(&d, ALL, true).is_empty(), "a mouse that woke up");
+        assert!(Warner::default().news(&d, ALL, true).is_empty(), "all of it was there before");
+        w.news(&[], ALL, true);
+        w.news(&d, ALL, false);
+        assert!(w.news(&d, ALL, true).is_empty(), "too late to say so");
+    }
+    #[test]
+    fn says_when_it_is_full() {
+        let mut w = Warner::default();
+        let mut d = [device("Pad", Kind::Pad, 90)];
+        d[0].charge.charging = true;
+        assert!(w.news(&d, ALL, true).is_empty());
+        d[0].charge.level = 100;
+        assert_eq!(w.news(&d, ALL, true), [(News::Full, &d[0])]);
+        assert!(w.news(&d, ALL, true).is_empty());
+        // Unplugged half way, and full the next time it is seen.
+        (d[0].charge.level, d[0].charge.charging) = (60, true);
+        w.news(&d, ALL, true);
+        d[0].charge.charging = false;
+        w.news(&d, ALL, true);
+        d[0].charge.level = 100;
+        assert!(w.news(&d, ALL, true).is_empty());
     }
     #[test]
     fn believes_the_better_number() {
