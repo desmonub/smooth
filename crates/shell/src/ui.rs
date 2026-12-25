@@ -74,6 +74,7 @@ pub mod g {
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
     pub const TODO: char = '\u{E9D5}';
+    pub const SHELF: char = '\u{E7B8}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
@@ -291,8 +292,16 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.p.fill(r, 12.0, self.c.well);
-        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
-        for ((label, on, act), cell) in items.iter().zip(cells) {
+        let mut rest = r.inset(3.0, 3.0);
+        // All the same width, unless one of them would not fit. Then each gets what it needs and a share of the rest.
+        let need: Vec<f32> = items.iter().map(|i| self.p.measure(&i.0, 12.5, 600) + 12.0).collect();
+        let room = rest.w - 3.0 * (items.len().max(1) - 1) as f32;
+        let same = room / items.len().max(1) as f32;
+        let spare = (room - need.iter().sum::<f32>()) / items.len().max(1) as f32;
+        let fits = spare < 0.0 || need.iter().all(|n| *n <= same);
+        for ((label, on, act), need) in items.iter().zip(need) {
+            let cell = rest.cut_left(if fits { same } else { need + spare });
+            rest.cut_left(3.0);
             if *on {
                 self.p.fill(cell, 9.5, self.c.raised);
             }
