@@ -1,6 +1,7 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
+use crate::views::bar::percent;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
@@ -274,7 +275,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
-    /// A thick slider with an icon inside.
+    /// A thick slider with an icon inside, and its value in numbers at the other end.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
@@ -283,6 +284,16 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+        }
+        // The tint is not a share of anything with a name, so it goes without a number.
+        if !matches!(slide, Slide::Tint) {
+            // Once for each side of the edge of the fill, which may run right through the digits.
+            let at = rect(r.x, r.y, r.w - 14.0, r.h);
+            for (side, color) in [(rect(r.x, r.y, fill.w, r.h), self.c.on_accent), (rect(fill.right(), r.y, r.w - fill.w, r.h), self.c.text)] {
+                self.p.clip(side);
+                self.right(&percent(v), at, 12.5, 600, color);
+                self.p.unclip();
+            }
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;
