@@ -549,18 +549,8 @@ pub fn doing(p: Phase) -> &'static str {
     }
 }
 pub fn greeting(st: &State) -> String {
-    let hello = match minutes(st.now) / 60 {
-        5..=11 => tr("Good morning"),
-        12..=17 => tr("Good afternoon"),
-        18..=22 => tr("Good evening"),
-        _ => tr("Good night"),
-    };
     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
-    if name.is_empty() {
-        hello.into()
-    } else {
-        format!("{hello}, {name}")
-    }
+    smooth_core::hello::greeting(st.now, name)
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {

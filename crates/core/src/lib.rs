@@ -7,6 +7,7 @@ pub mod date;
 pub mod devices;
 pub mod edit;
 pub mod feeds;
+pub mod hello;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
