@@ -60,6 +60,9 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    /// Where to put an app in the list of all apps.
+    ToFolder(String),
+    Folder(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -114,6 +117,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of the open folder.
+    Folder,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,6 +157,11 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    /// Look into a folder in Start, or back at everything.
+    Folder(Option<String>),
+    /// Put an app into a folder of its own.
+    FolderNew(String),
+    FolderName(String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -410,6 +420,8 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    /// The folder open in Start.
+    pub folder: Option<String>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -491,6 +503,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            folder: None,
             clips: vec![],
             sort: Sort::All,
             selected: 0,

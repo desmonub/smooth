@@ -146,7 +146,11 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => {
+            // By its place, as the name may be changing right now.
+            let folder = start::opened(st).and_then(|(f, _)| st.cfg.search.folders.iter().position(|x| x == f));
+            (format!("start{}", st.draft(Field::Search).is_empty()), format!("{folder:?}"))
+        }
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
@@ -250,6 +254,17 @@ mod tests {
         st.month = true;
         assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
+        let start = key(&st, &What::Start);
+        st.apps = vec![smooth_platform::apps::App { id: "go".into(), ..Default::default() }];
+        smooth_core::folders::put(&mut st.cfg.search.folders, "go", Some("Games"));
+        st.folder = Some("Games".into());
+        let games = key(&st, &What::Start);
+        assert_eq!(change(&start, &games), Change::Content);
+        (st.cfg.search.folders[0].name, st.folder) = ("Fun".into(), Some("Fun".into()));
+        assert_eq!(change(&games, &key(&st, &What::Start)), Change::InPlace);
+        // With nothing left in it, everything is shown again.
+        st.apps.clear();
+        assert_eq!(change(&start, &key(&st, &What::Start)), Change::InPlace);
         let clips = key(&st, &What::Clips);
         st.sort = smooth_core::stash::Sort::Pictures;
         assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);

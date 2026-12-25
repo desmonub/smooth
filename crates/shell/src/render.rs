@@ -19,7 +19,7 @@ use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::Task;
 use smooth_core::usage::{Plan, Window};
-use smooth_core::{rect, Rect};
+use smooth_core::{folders, rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::rc::Rc;
@@ -109,6 +109,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "start" => What::Start,
+        "start-folders" | "start-folder" | "start-folder-name" | "menu-folder" | "menu-to-folder" | "menu-in-folder" => {
+            let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+            for (n, to) in [(1, "Tools"), (2, "Tools"), (3, "Tools"), (4, "Tools"), (7, "Tools"), (5, "Reading and writing"), (6, "Reading and writing")] {
+                folders::put(&mut st.cfg.search.folders, &ids[n], Some(to));
+            }
+            if name.starts_with("start-folder") && name != "start-folders" {
+                st.folder = Some("Tools".into());
+            }
+            if name.ends_with("name") {
+                let mut t = TextBox::new("Tools");
+                t.select_all();
+                st.drafts.insert(Field::Folder, t);
+                st.field = Some(Field::Folder);
+            }
+            match name {
+                "menu-folder" => What::Menu(Menu::Folder("Tools".into())),
+                "menu-to-folder" => What::Menu(Menu::ToFolder(ids[0].clone())),
+                "menu-in-folder" => What::Menu(Menu::StartApp("Notes".into())),
+                _ => What::Start,
+            }
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
