@@ -53,6 +53,19 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
+/// The mark at the edge of a scrolled list: how far down it is and how tall. It is as much of the
+/// `view` as the view is of the `total`, but never too small to take hold of.
+pub fn scroll_mark(view: f32, total: f32, scroll: f32) -> (f32, f32) {
+    let h = (view * view / total.max(1.0)).max(24.0).min(view);
+    let limit = (total - view).max(1.0);
+    ((view - h) * (scroll / limit).clamp(0.0, 1.0), h)
+}
+/// How far the list is scrolled when the mark has been dragged to `y`.
+pub fn scroll_at(view: f32, total: f32, y: f32) -> f32 {
+    let (_, h) = scroll_mark(view, total, 0.0);
+    (y / (view - h).max(1.0)).clamp(0.0, 1.0) * (total - view).max(0.0)
+}
+
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     let slots = ((room - pad) / slot).floor().max(1.0) as usize;
@@ -134,6 +147,21 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    }
+    #[test]
+    fn a_dragged_mark_and_its_list_agree() {
+        for (view, total) in [(480.0, 960.0), (480.0, 40_000.0), (100.0, 101.0)] {
+            assert_eq!(scroll_mark(view, total, 0.0).0, 0.0);
+            let (y, h) = scroll_mark(view, total, total - view);
+            assert!((y + h - view).abs() < 1e-3 && h >= 24.0, "the last row and the bottom of the track");
+            for part in [0.0, 0.3, 1.0] {
+                let scroll = (total - view) * part;
+                assert!((scroll_at(view, total, scroll_mark(view, total, scroll).0) - scroll).abs() < 0.05);
+            }
+            // The pointer may go on past both ends.
+            assert_eq!((scroll_at(view, total, -500.0), scroll_at(view, total, 9000.0)), (0.0, total - view));
+        }
+        assert_eq!(scroll_at(480.0, 300.0, 50.0), 0.0, "nothing to scroll");
     }
     #[test]
     fn overflow_keeps_room_for_more() {
