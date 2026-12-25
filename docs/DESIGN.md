@@ -124,11 +124,25 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
+## Batteries
+
+`platform/devices.rs` asks four places: Bluetooth, the Xbox driver (which only knows four steps), the reports PlayStation pads send
+anyway, and Logitech devices, which answer a question sent to them. It only ever reads. `core/devices.rs` understands the answers,
+puts them into one list and decides when a battery is low. All of this is looked at every five minutes and when Windows says that a
+device came or went, and only while the island is on the bar or its panel is open. A mouse that sleeps does not answer, so its last
+answer counts for three hours.
+
+A DualSense says nothing about its battery over Bluetooth until a program like Steam switches it to its long reports. Smooth leaves
+that switch alone, because older games cannot read those.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
+
+The shelf is part of the same list. What was dropped on the pill is marked (`StashItem::shelf`), so it is opened, copied and dragged by
+the same code, but it does not grow old and is not swept away with the rest. A file on it is only a path: the file stays where it is.
 
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that

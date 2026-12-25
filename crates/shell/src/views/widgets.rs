@@ -29,6 +29,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Batteries => (330.0, (PAD * 2.0 + 34.0 + st.devices.len().max(2) as f32 * 72.0 + 40.0).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -129,6 +130,33 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+        }
+        Island::Batteries => {
+            title(ui, &mut a, tr("Batteries"), "");
+            a.cut_top(4.0);
+            ui.button(a.cut_bottom(34.0), None, tr("Bluetooth settings"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+            a.cut_bottom(6.0);
+            if st.devices.is_empty() {
+                return ui.empty(a, g::HEADPHONES, tr("Nothing connected"), tr("Switch on a controller or headphones"));
+            }
+            for d in &st.devices {
+                let r = a.cut_top(72.0).inset(0.0, 4.0);
+                ui.card(r);
+                let mut q = r.inset(14.0, 11.0);
+                ui.p.icon(device_glyph(d.kind), rect(q.x, q.y, 24.0, 20.0), 16.0, c.dim);
+                let mut t = q.cut_top(20.0);
+                t.cut_left(30.0);
+                let left = charge(&d.charge);
+                let w = ui.p.measure(&left, 13.0, 600) + 4.0;
+                ui.right(&left, t.cut_right(w), 13.0, 600, if d.charge.low() { charge_color(&c, &d.charge) } else { c.text });
+                if d.charge.charging {
+                    ui.p.icon(g::BOLT, t.cut_right(18.0), 12.0, c.good);
+                }
+                ui.text(&d.name, t, 13.0, 600, c.text);
+                let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
+                ui.p.fill(b, 3.5, c.track);
+                ui.p.fill(rect(b.x, b.y, (b.w * d.charge.level as f32 / 100.0).max(7.0), b.h), 3.5, charge_color(&c, &d.charge));
+            }
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),

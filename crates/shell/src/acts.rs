@@ -177,6 +177,20 @@ impl App {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
+            Act::ShelfOpen(id) => {
+                let files = match self.st.stash.get(id).map(|i| &i.kind) {
+                    Some(StashKind::Files(f)) => f.clone(),
+                    _ => return,
+                };
+                match files.into_iter().find(|f| std::path::Path::new(f).exists()) {
+                    Some(f) => self.act(Act::Url(f), at),
+                    None => self.say(tr("It is no longer there"), tr("The file was moved or deleted")),
+                }
+            }
+            Act::ShelfClear => {
+                self.st.stash.clear_shelf();
+                self.forget_pictures(vec![]);
+            }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
                     t.done ^= true;

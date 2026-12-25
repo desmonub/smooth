@@ -92,6 +92,7 @@ impl Page {
 pub enum Tab {
     #[default]
     Stash,
+    Shelf,
     Todo,
     Notes,
 }
@@ -172,6 +173,8 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    ShelfOpen(u64),
+    ShelfClear,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
@@ -360,6 +363,8 @@ pub struct State {
     pub sound: os::audio::Sound,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    /// What has a battery of its own.
+    pub devices: Vec<smooth_core::devices::Device>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -386,6 +391,8 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
+    /// Something from another program is held over us.
+    pub over: bool,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -446,6 +453,7 @@ impl State {
             sound: Default::default(),
             net: Default::default(),
             battery: None,
+            devices: vec![],
             screens: vec![],
             mode: None,
             plans: vec![],
@@ -467,6 +475,7 @@ impl State {
             own: vec![],
             todos: vec![],
             stash: Default::default(),
+            over: false,
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),

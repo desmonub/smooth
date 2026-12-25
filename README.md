@@ -13,11 +13,11 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
-previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
-screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
-while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
-sides.
+activity, screen time, wallpaper, and the batteries of your controllers, mouse, keyboard and headphones. Drag islands
+and apps to reorder them. Icons grow under the pointer, windows show live previews that can be dragged to where the
+window should go, a program that wants you turns amber. It appears on every screen, at the bottom or at the top, and
+always in the middle, whatever is on it. It can hide by itself, always or only while a window reaches it: touch the edge
+of the screen and it comes out from under the pointer, spreading to both sides.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
@@ -27,7 +27,8 @@ three speeds.
 notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
 
 - player with seeking, timer and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
+- stash: the last things you copied, ready to be dragged out again into any program;
+- shelf: files and texts you dropped on the pill. They stay there until you take them off;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.

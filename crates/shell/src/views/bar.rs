@@ -7,6 +7,7 @@ use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
+use smooth_core::devices::{self, Charge};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
@@ -77,7 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings || i == Island::Batteries && !st.devices.is_empty()).then(|| s.detail.clone());
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -96,6 +97,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Batteries => st.devices.iter().map(|d| format!("{} {}", d.name, charge(&d.charge))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
 }
@@ -133,6 +135,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Batteries => w("Batteries"),
         Island::Status | Island::Apps => None,
     }
 }
@@ -181,6 +184,34 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
+}
+
+pub fn device_glyph(k: devices::Kind) -> char {
+    match k {
+        devices::Kind::Pad => g::PAD,
+        devices::Kind::Mouse => g::MOUSE,
+        devices::Kind::Keyboard => g::KEYBOARD,
+        devices::Kind::Headphones => g::HEADPHONES,
+        devices::Kind::Other => g::BLUETOOTH,
+    }
+}
+/// What is left, as well as it is known.
+pub fn charge(b: &Charge) -> String {
+    match b.level {
+        l if !b.rough => format!("{l}%"),
+        0..=10 => tr("Nearly empty").into(),
+        11..=Charge::LOW => tr("Low").into(),
+        21..=80 => tr("Medium").into(),
+        _ => tr("Full").into(),
+    }
+}
+pub fn charge_color(c: &Palette, b: &Charge) -> Color {
+    match b.level {
+        _ if b.charging => c.good,
+        0..=10 => c.bad,
+        11..=Charge::LOW => c.warn,
+        _ => c.accent,
+    }
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -384,6 +415,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+        }
+        Island::Batteries => {
+            for (n, d) in st.devices.iter().take(5).enumerate() {
+                f.gap(if n > 0 { 7.0 } else { 0.0 });
+                f.add(24.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, d.charge.level as f32 / 100.0, charge_color(&c, &d.charge), c.track);
+                    ui.p.icon(device_glyph(d.kind), r, 11.0, if d.charge.low() { c.text } else { c.dim });
+                });
+            }
+            match &st.devices[..] {
+                [] => {
+                    f.icon(g::BATTERY[10], 17.0, c.dim);
+                    f.gap(7.0);
+                    f.text(tr("Nothing connected"), 12.5, 400, c.dim);
+                }
+                [d] => {
+                    f.gap(8.0);
+                    f.sized(&charge(&d.charge), "88%", 13.0, 600, c.text);
+                }
+                _ => return f.gap(10.0),
+            }
         }
         Island::Wallpaper => {
             f.x = 5.0;

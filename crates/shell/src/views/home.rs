@@ -5,16 +5,18 @@ use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
-use smooth_core::stash::StashKind;
+use smooth_core::stash::{Stash, StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// How things stand on the shelf.
+const COLS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.shelf, Tab::Shelf), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -92,6 +94,7 @@ pub fn draw(ui: &mut Ui) {
             .map(|t| {
                 let (name, n) = match t {
                     Tab::Stash => (tr("Stash"), 0),
+                    Tab::Shelf => (tr("Shelf"), st.stash.shelf().count()),
                     Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
                     Tab::Notes => (tr("Notifications"), st.unread()),
                 };
@@ -107,9 +110,15 @@ pub fn draw(ui: &mut Ui) {
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
+        if on == Tab::Shelf && (st.over || rows == 0) {
+            ui.p.fill(list, 16.0, if st.over { c.accent.alpha(0.14) } else { c.well });
+            ui.p.stroke(list, 16.0, if st.over { 1.6 } else { 1.0 }, if st.over { c.accent } else { c.line });
+        }
         if rows == 0 {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+                Tab::Shelf if st.over => ui.empty(list, g::SHELF, tr("Let go to keep it here"), ""),
+                Tab::Shelf => ui.empty(list, g::SHELF, tr("Drop files here"), tr("Drag them out anytime, click to open or copy")),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -120,6 +129,7 @@ pub fn draw(ui: &mut Ui) {
             }
         } else {
             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+            let list = if on == Tab::Shelf { list.inset(3.0, 3.0) } else { list };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
@@ -217,7 +227,8 @@ fn timer(ui: &mut Ui, r: Rect) {
 
 fn rows(st: &State, t: Tab) -> usize {
     match t {
-        Tab::Stash => st.stash.items.len(),
+        Tab::Stash => st.stash.copied().count(),
+        Tab::Shelf => st.stash.shelf().count().div_ceil(COLS),
         Tab::Todo => st.todos.len(),
         Tab::Notes => st.notes.len(),
     }
@@ -225,6 +236,7 @@ fn rows(st: &State, t: Tab) -> usize {
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
+        Tab::Shelf => 90.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
     }
@@ -246,7 +258,7 @@ pub fn body(ui: &mut Ui) {
     let h = row_height(t);
     match t {
         Tab::Stash => {
-            for i in &st.stash.items {
+            for i in st.stash.copied() {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let title = super::clips::title(i);
@@ -273,6 +285,23 @@ pub fn body(ui: &mut Ui) {
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+        }
+        Tab::Shelf => {
+            let all: Vec<&StashItem> = st.stash.shelf().collect();
+            for row in all.chunks(COLS) {
+                for (i, r) in row.iter().zip(a.cut_top(h).columns(COLS, 2.0)) {
+                    shelved(ui, i, r.inset(1.0, 1.0));
+                }
+            }
+            let files = all.iter().filter(|i| matches!(i.kind, StashKind::Files(_))).count();
+            let cells = a.center(a.w.min(340.0), 28.0).columns(if files > 1 { 2 } else { 1 }, 8.0);
+            if files > 1 {
+                // A click copies them, a drag takes them along.
+                ui.button(cells[0], None, tr("Copy or drag all files"), Kind::Quiet, Act::StashCopy(Stash::WHOLE_SHELF)).take = Some(Stash::WHOLE_SHELF);
+            }
+            if let Some(r) = cells.last() {
+                ui.button(r.center(r.w.min(166.0), 28.0), None, tr("Clear the shelf"), Kind::Quiet, Act::ShelfClear);
+            }
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -310,6 +339,22 @@ pub fn body(ui: &mut Ui) {
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
+}
+
+/// One thing on the shelf: its picture and its name.
+fn shelved(ui: &mut Ui, i: &StashItem, r: Rect) {
+    let title = super::clips::title(i);
+    let (what, act) = match &i.kind {
+        StashKind::Files(_) => (tr("Open"), Act::ShelfOpen(i.id)),
+        _ => (tr("Copy"), Act::StashCopy(i.id)),
+    };
+    let s = ui.spot(r, &format!("{what}: {title}"), 13.0, act);
+    s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
+    s.take = Some(i.id);
+    super::clips::tile(ui, i, rect(r.cx() - 24.0, r.y + 9.0, 48.0, 48.0), 11.0);
+    ui.center(&title, rect(r.x + 6.0, r.bottom() - 26.0, r.w - 12.0, 18.0), 11.5, 400, ui.c.text);
+    ui.p.icon(g::CLOSE, rect(r.right() - 23.0, r.y + 3.0, 20.0, 20.0), 9.0, ui.c.faint);
+    ui.spot(rect(r.right() - 23.0, r.y + 3.0, 20.0, 20.0), tr("Take off the shelf"), 10.0, Act::StashDelete(i.id));
 }
 
 fn calendar(ui: &mut Ui, mut a: Rect) {

@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
+use smooth_core::devices::Kind;
 use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
 use windows::core::*;
@@ -26,6 +27,7 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    pub kind: Kind,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -194,24 +196,34 @@ fn profile(ssid: &str, password: &str) -> String {
     format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
 }
 
-fn paired() -> Vec<Bluetooth> {
+pub(crate) fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
-    let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+    // What it is, in two numbers: classic Bluetooth and the newer kind have their own lists.
+    const CLASS: [&HSTRING; 2] = [h!("System.Devices.Aep.Bluetooth.Cod.Major"), h!("System.Devices.Aep.Bluetooth.Cod.Minor")];
+    const LOOKS: [&HSTRING; 2] = [h!("System.Devices.Aep.Bluetooth.Le.Appearance.Category"), h!("System.Devices.Aep.Bluetooth.Le.Appearance.Subcategory")];
+    let ask = |selector: Result<HSTRING>, kind: [&HSTRING; 2], of: fn(u16, u16) -> Kind| -> Result<Vec<Bluetooth>> {
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), kind[0].clone(), kind[1].clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let number = |k: &HSTRING| d.Properties().ok()?.Lookup(k).ok()?.cast::<windows::Foundation::IReference<u16>>().ok()?.Value().ok();
+                let kind = number(kind[0]).zip(number(kind[1])).map_or(Kind::Other, |(a, b)| of(a, b));
+                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None, kind })
             })
             .collect())
     };
-    let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
-    for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
+    let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true), CLASS, Kind::classic).unwrap_or_default();
+    for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true), LOOKS, Kind::low_energy).unwrap_or_default() {
         match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => o.connected |= d.connected,
+            Some(o) => {
+                o.connected |= d.connected;
+                if o.kind == Kind::Other {
+                    o.kind = d.kind;
+                }
+            }
             None => out.push(d),
         }
     }
