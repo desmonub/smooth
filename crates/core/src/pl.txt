@@ -541,3 +541,5 @@ Programs that run without a window = Programy, które działają bez okna
 In Quick settings = W szybkich ustawieniach
 Behind an arrow = Pod strzałką
 Hidden icons = Ukryte ikony
+Numbers on the sliders = Liczby na suwakach
+Brightness and volume in percent = Jasność i głośność w procentach
