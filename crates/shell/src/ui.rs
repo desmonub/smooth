@@ -36,8 +36,8 @@ pub mod g {
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
-    pub const UP: char = '\u{E70E}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -184,8 +184,6 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
-    /// How many background icons are on the bar themselves; the rest are behind the arrow.
-    pub tray: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
@@ -294,16 +292,8 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.p.fill(r, 12.0, self.c.well);
-        let mut rest = r.inset(3.0, 3.0);
-        // All the same width, unless one of them would not fit. Then each gets what it needs and a share of the rest.
-        let need: Vec<f32> = items.iter().map(|i| self.p.measure(&i.0, 12.5, 600) + 12.0).collect();
-        let room = rest.w - 3.0 * (items.len().max(1) - 1) as f32;
-        let same = room / items.len().max(1) as f32;
-        let spare = (room - need.iter().sum::<f32>()) / items.len().max(1) as f32;
-        let fits = spare < 0.0 || need.iter().all(|n| *n <= same);
-        for ((label, on, act), need) in items.iter().zip(need) {
-            let cell = rest.cut_left(if fits { same } else { need + spare });
-            rest.cut_left(3.0);
+        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
+        for ((label, on, act), cell) in items.iter().zip(cells) {
             if *on {
                 self.p.fill(cell, 9.5, self.c.raised);
             }
