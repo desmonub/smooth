@@ -148,6 +148,13 @@ pub struct Run {
     pub screens: u32,
 }
 
+/// The sound Windows has for a message.
+fn chime() {
+    unsafe {
+        let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+    }
+}
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -264,6 +271,7 @@ impl App {
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
+        let _ = to.devices.send(devices::Cmd::ListenOnly(st.cfg.batteries.listen_only));
         let mut a = App {
             gfx,
             st,
@@ -904,7 +912,7 @@ impl App {
                 }
             }
             Msg::Devices(v) => {
-                st.devices = v;
+                (st.devices, st.seen) = (st.cfg.batteries.wanted(&v), v);
                 self.dirty |= topic::DEVICES;
                 self.battery_news();
             }
@@ -1719,13 +1727,16 @@ impl App {
         let aloud = self.may_say();
         // The pill has room for one. Another low battery comes after it, the rest the island shows.
         let Some((n, d)) = self.batteries.1.news(&self.st.devices, want, aloud).first().map(|(n, d)| (*n, (*d).clone())) else { return };
-        let left = crate::views::bar::charge(&d.charge);
+        let left = d.charge.says(self.st.cfg.batteries.steps_as_numbers);
         let text = match n {
             gear::News::Low => format!("{}: {left}", tr("Battery is running low")),
             gear::News::Full => tr("Fully charged").into(),
             gear::News::Here => format!("{}, {left}", tr("Connected")),
         };
         self.say(&d.name, &text);
+        if self.st.cfg.batteries.sound {
+            chime();
+        }
     }
     /// A tray app can only take focus for its menu if the foreground app grants it.
     pub fn begin_tray_menu(&mut self, input: isize, window: isize, pid: u32, back: Option<isize>) {
@@ -1965,9 +1976,7 @@ impl App {
 
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
-        unsafe {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
-        }
+        chime();
         let len = smooth_core::date::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
@@ -2029,6 +2038,16 @@ impl App {
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
+        }
+        if was.batteries != now.batteries {
+            if was.batteries.listen_only != now.batteries.listen_only {
+                let _ = self.to.devices.send(devices::Cmd::ListenOnly(now.batteries.listen_only));
+            }
+            self.st.devices = now.batteries.wanted(&self.st.seen);
+            self.batteries.1.start_over();
+            if self.batteries.0 {
+                self.battery_news();
+            }
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();

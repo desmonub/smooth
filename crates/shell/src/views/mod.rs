@@ -98,6 +98,7 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) | What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(Page::Batteries) => VIEW | EDIT | ICONS | UPDATE | DEVICES,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }

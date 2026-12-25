@@ -21,6 +21,8 @@ pub enum Cmd {
     Watch(bool),
     /// Read them now.
     Look,
+    /// Never ask a device anything, or ask those that only tell when asked.
+    ListenOnly(bool),
     /// Something was plugged in or switched on; it needs a moment to come up.
     Came,
 }
@@ -34,6 +36,7 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
     util::thread("batteries", move || {
         let mut told = false;
         let mut watch = false;
+        let mut listen = false;
         let mut last = None;
         let mut logitech = Logitech::default();
         loop {
@@ -51,19 +54,28 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
                         announce(own.clone());
                     }
                 }
+                Ok(Cmd::ListenOnly(on)) => {
+                    listen = on;
+                    logitech = Logitech::default();
+                    if !watch {
+                        continue;
+                    }
+                }
                 Ok(Cmd::Came) if !watch => continue,
                 Ok(Cmd::Came) => {
                     // One device is several to Windows, so the word comes several times.
                     std::thread::sleep(Duration::from_millis(1500));
                     while let Ok(c) = rx.try_recv() {
-                        if let Cmd::Watch(on) = c {
-                            watch = on;
+                        match c {
+                            Cmd::Watch(on) => watch = on,
+                            Cmd::ListenOnly(on) => listen = on,
+                            _ => {}
                         }
                     }
                 }
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
             }
-            let all = read(&mut logitech);
+            let all = read((!listen).then_some(&mut logitech));
             if last.as_ref() != Some(&all) {
                 last = Some(all.clone());
                 post(all);
@@ -91,16 +103,17 @@ fn announce(tx: Sender<Cmd>) {
     }
 }
 
-fn read(logitech: &mut Logitech) -> Vec<Device> {
+/// Without `logitech` nothing is sent to any device.
+fn read(logitech: Option<&mut Logitech>) -> Vec<Device> {
     let mut all: Vec<Device> = crate::net::paired()
         .into_iter()
         .filter(|d| d.connected)
-        .filter_map(|d| Some(Device { ids: vec![d.id], name: d.name, kind: d.kind, charge: Charge { level: d.battery?, rough: false, charging: false } }))
+        .filter_map(|d| Some(Device { ids: vec![d.id], kind: d.kind.or_by_name(&d.name), name: d.name, charge: Charge { level: d.battery?, rough: false, charging: false } }))
         .collect();
     let paths = hid_paths();
     all.extend(xbox(&all));
     all.extend(playstation(&paths));
-    all.extend(logitech.read(&paths));
+    all.extend(logitech.into_iter().flat_map(|l| l.read(&paths)));
     devices::merge(all)
 }
 
@@ -334,7 +347,7 @@ mod tests {
         let mut l = Logitech::default();
         for _ in 0..2 {
             let t = Instant::now();
-            let all = read(&mut l);
+            let all = read(Some(&mut l));
             println!("{:?}", t.elapsed());
             for d in &all {
                 println!("  {d:?}");

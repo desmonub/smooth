@@ -79,6 +79,7 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Batteries,
     Home,
     Search,
     Alerts,
@@ -89,7 +90,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Batteries, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +121,8 @@ pub enum Field {
     Clips,
     /// The name of the open folder.
     Folder,
+    /// A name of one's own for a device with a battery.
+    DeviceName,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +166,8 @@ pub enum Act {
     /// Put an app into a folder of its own.
     FolderNew(String),
     FolderName(String),
+    /// Write a name of one's own for the device with these ids.
+    NameDevice(Vec<String>),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -378,8 +383,12 @@ pub struct State {
     pub sound: os::audio::Sound,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
-    /// What has a battery of its own.
+    /// What has a battery of its own, as the settings want it shown.
     pub devices: Vec<smooth_core::devices::Device>,
+    /// All that was found, with those that are not wanted.
+    pub seen: Vec<smooth_core::devices::Device>,
+    /// An id of the device whose name is being written.
+    pub naming: Option<String>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -473,6 +482,8 @@ impl State {
             net: Default::default(),
             battery: None,
             devices: vec![],
+            seen: vec![],
+            naming: None,
             screens: vec![],
             mode: None,
             plans: vec![],

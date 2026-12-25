@@ -756,6 +756,11 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    Some(Field::DeviceName) => {
+                        // The old name stays.
+                        self.st.naming = None;
+                        self.set_field(None);
+                    }
                     Some(Field::Folder) => {
                         // The old name stays.
                         self.st.drafts.remove(&Field::Folder);
