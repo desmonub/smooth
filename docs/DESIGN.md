@@ -124,6 +124,17 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
+## Batteries
+
+`platform/devices.rs` asks four places: Bluetooth, the Xbox driver (which only knows four steps), the reports PlayStation pads send
+anyway, and Logitech devices, which answer a question sent to them. It only ever reads. `core/devices.rs` understands the answers,
+puts them into one list and decides when a battery is low. All of this is looked at every five minutes and when Windows says that a
+device came or went, and only while the island is on the bar or its panel is open. A mouse that sleeps does not answer, so its last
+answer counts for three hours.
+
+A DualSense says nothing about its battery over Bluetooth until a program like Steam switches it to its long reports. Smooth leaves
+that switch alone, because older games cannot read those.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder

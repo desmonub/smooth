@@ -8,6 +8,7 @@ use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
+use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
@@ -160,6 +161,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
+            Some(("island", i)) => What::Island(island(i)?),
             Some(("pill", mode)) => {
                 if mode != "music" {
                     st.track = None;
@@ -537,7 +539,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
+    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery, kind: Default::default() };
+    let left = |name: &str, kind, level, rough, charging| Device { name: name.into(), kind, charge: Charge { level, rough, charging } };
+    st.devices = vec![
+        left("Xbox Controller", Kind::Pad, 60, true, false),
+        left("Mouse", Kind::Mouse, 18, false, false),
+        left("Keyboard", Kind::Keyboard, 63, false, true),
+        left("Headphones", Kind::Headphones, 80, false, false),
+    ];
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),

@@ -4,6 +4,7 @@ pub mod calc;
 pub mod codes;
 pub mod config;
 pub mod date;
+pub mod devices;
 pub mod edit;
 pub mod feeds;
 pub mod i18n;

@@ -12,6 +12,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::devices::{self as gear, Wanted};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -22,7 +23,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, devices, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -124,6 +125,7 @@ pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
+    pub devices: Sender<devices::Cmd>,
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
@@ -162,6 +164,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
+    /// Whether they are being watched, and which of them were spoken about.
+    batteries: (bool, smooth_core::devices::Warner),
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
@@ -249,6 +253,7 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track)),
             net: net::start(link.post(Msg::Net)),
+            devices: devices::start(link.post(Msg::Devices)),
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
@@ -273,6 +278,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
+            batteries: (false, Default::default()),
             hover: None,
             pointer: None,
             last: (0, 0),
@@ -477,6 +483,12 @@ impl App {
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        // Also behind a game: that is when a controller runs out.
+        let batteries = widget == Some(Island::Batteries) || self.st.cfg.bar.order.contains(&Island::Batteries);
+        if batteries != self.batteries.0 {
+            self.batteries.0 = batteries;
+            let _ = self.to.devices.send(devices::Cmd::Watch(batteries));
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
@@ -875,6 +887,11 @@ impl App {
                     st.net = n;
                     self.dirty |= topic::NET;
                 }
+            }
+            Msg::Devices(v) => {
+                st.devices = v;
+                self.dirty |= topic::DEVICES;
+                self.battery_news();
             }
             Msg::Screens(v) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
@@ -1544,6 +1561,9 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Batteries) => {
+                let _ = self.to.devices.send(devices::Cmd::Look);
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1674,6 +1694,21 @@ impl App {
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
+    }
+    /// Speak up about batteries: nearly empty, full, or switched on just now.
+    fn battery_news(&mut self) {
+        let a = &self.st.cfg.alerts;
+        let want = Wanted { low: a.battery_low, full: a.battery_full, here: a.battery_on };
+        let aloud = !self.game && a.in_pill && !self.quiet();
+        // With several at once the pill has room for one, and the island shows the rest.
+        let Some((n, d)) = self.batteries.1.news(&self.st.devices, want, aloud).first().map(|(n, d)| (*n, (*d).clone())) else { return };
+        let left = crate::views::bar::charge(&d.charge);
+        let text = match n {
+            gear::News::Low => format!("{}: {left}", tr("Battery is running low")),
+            gear::News::Full => tr("Fully charged").into(),
+            gear::News::Here => format!("{}, {left}", tr("Connected")),
+        };
+        self.say(&d.name, &text);
     }
     /// A tray app can only take focus for its menu if the foreground app grants it.
     pub fn begin_tray_menu(&mut self, input: isize, window: isize, pid: u32) {

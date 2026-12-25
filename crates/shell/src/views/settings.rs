@@ -180,6 +180,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Batteries => tr("Batteries"),
     }
 }
 
@@ -240,7 +241,14 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                let sub = if i == Island::Batteries { tr("Controllers, mouse, keyboard, headphones") } else { "" };
+                l.switch(island_name(i), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            }
+            if cfg.bar.order.contains(&Island::Batteries) {
+                l.section(tr("Batteries"));
+                l.pick(tr("Warn when low"), "", picks!(cfg.alerts.battery_low, alerts.battery_low; tr("Off") => 0, "10%" => 10, "20%" => 20, "30%" => 30));
+                l.toggle(tr("Say when one connects"), tr("Controllers and headphones, with what is left in them"), cfg.alerts.battery_on, |c| c.alerts.battery_on ^= true);
+                l.toggle(tr("Say when fully charged"), "", cfg.alerts.battery_full, |c| c.alerts.battery_full ^= true);
             }
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
