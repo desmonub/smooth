@@ -95,7 +95,7 @@ fn read(logitech: &mut Logitech) -> Vec<Device> {
     let mut all: Vec<Device> = crate::net::paired()
         .into_iter()
         .filter(|d| d.connected)
-        .filter_map(|d| Some(Device { name: d.name, kind: d.kind, charge: Charge { level: d.battery?, rough: false, charging: false } }))
+        .filter_map(|d| Some(Device { ids: vec![d.id], name: d.name, kind: d.kind, charge: Charge { level: d.battery?, rough: false, charging: false } }))
         .collect();
     let paths = hid_paths();
     all.extend(xbox(&all));
@@ -111,7 +111,8 @@ fn xbox(known: &[Device]) -> Vec<Device> {
         let mut b = XINPUT_BATTERY_INFORMATION::default();
         let ok = unsafe { XInputGetBatteryInformation(n, BATTERY_DEVTYPE_GAMEPAD, &mut b) } == ERROR_SUCCESS.0;
         let on_battery = b.BatteryType == BATTERY_TYPE_ALKALINE || b.BatteryType == BATTERY_TYPE_NIMH;
-        (ok && on_battery).then(|| Device { name: "Xbox Controller".into(), kind: Kind::Pad, charge: devices::xbox(b.BatteryLevel.0) })
+        // The number of its player is all that tells these apart.
+        (ok && on_battery).then(|| Device { ids: vec![format!("xinput:{n}")], name: "Xbox Controller".into(), kind: Kind::Pad, charge: devices::xbox(b.BatteryLevel.0) })
     });
     pads.skip(named).collect()
 }
@@ -219,7 +220,7 @@ fn playstation(paths: &[String]) -> Vec<Device> {
         };
         // Generic desktop: the pad itself, and not its touchpad or its sound.
         let charge = Hid::open(p, false).filter(|h| h.page == 1).and_then(|h| parse(&h.read(Duration::from_millis(200))?));
-        out.extend(charge.map(|charge| Device { name: name.into(), kind: Kind::Pad, charge }));
+        out.extend(charge.map(|charge| Device { ids: vec![p.clone()], name: name.into(), kind: Kind::Pad, charge }));
     }
     out
 }
@@ -269,7 +270,7 @@ impl Logitech {
                 }
             }
         }
-        self.known.values().map(|d| Device { name: d.name.clone(), kind: d.kind, charge: d.charge }).collect()
+        self.known.iter().map(|((path, slot), d)| Device { ids: vec![format!("{path}#{slot}")], name: d.name.clone(), kind: d.kind, charge: d.charge }).collect()
     }
 }
 fn charge(h: &Hid, slot: u8, feature: u16, index: u8) -> Option<Charge> {

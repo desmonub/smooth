@@ -539,8 +539,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery, kind: Default::default() };
-    let left = |name: &str, kind, level, rough, charging| Device { name: name.into(), kind, charge: Charge { level, rough, charging } };
+    let bt = |n: &str, connected, battery| os::net::Bluetooth { id: n.into(), name: n.into(), connected, battery, kind: Default::default() };
+    let left = |name: &str, kind, level, rough, charging| Device { ids: vec![name.into()], name: name.into(), kind, charge: Charge { level, rough, charging } };
     st.devices = vec![
         left("Xbox Controller", Kind::Pad, 60, true, false),
         left("Mouse", Kind::Mouse, 18, false, false),

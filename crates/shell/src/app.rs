@@ -409,6 +409,12 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        // A low battery that could not be mentioned: whatever ends the quiet wakes the loop, so nothing has
+        // to watch for it. And the pill says one thing at a time.
+        let free = self.st.toast.as_ref().is_none_or(|t| t.until <= Instant::now());
+        if self.batteries.0 && self.batteries.1.waiting() && free && self.may_say() {
+            self.battery_news();
+        }
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -1695,12 +1701,16 @@ impl App {
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
+    /// Whether the pill would be seen saying something of our own.
+    fn may_say(&self) -> bool {
+        !self.game && self.st.cfg.alerts.in_pill && !self.quiet()
+    }
     /// Speak up about batteries: nearly empty, full, or switched on just now.
     fn battery_news(&mut self) {
         let a = &self.st.cfg.alerts;
         let want = Wanted { low: a.battery_low, full: a.battery_full, here: a.battery_on };
-        let aloud = !self.game && a.in_pill && !self.quiet();
-        // With several at once the pill has room for one, and the island shows the rest.
+        let aloud = self.may_say();
+        // The pill has room for one. Another low battery comes after it, the rest the island shows.
         let Some((n, d)) = self.batteries.1.news(&self.st.devices, want, aloud).first().map(|(n, d)| (*n, (*d).clone())) else { return };
         let left = crate::views::bar::charge(&d.charge);
         let text = match n {
