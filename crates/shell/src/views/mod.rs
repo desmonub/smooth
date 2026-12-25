@@ -81,6 +81,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+        What::Island(I::Tray) | What::Widget(I::Tray) => TRAY,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,

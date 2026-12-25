@@ -53,6 +53,12 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
+/// Columns and rows for `n` things in a compact block, no wider than `most`, with rows as even as they get.
+pub fn block(n: usize, most: usize) -> (usize, usize) {
+    let rows = n.div_ceil(most).max(1);
+    (n.div_ceil(rows).max(1), rows)
+}
+
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     let slots = ((room - pad) / slot).floor().max(1.0) as usize;
@@ -140,6 +146,10 @@ mod tests {
         assert_eq!(fit_apps(5, 40.0, 10.0, 210.0), 5);
         assert_eq!(fit_apps(6, 40.0, 10.0, 210.0), 4);
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
+    }
+    #[test]
+    fn a_block_leaves_no_ragged_end() {
+        assert_eq!([0, 1, 5, 6, 7, 10, 11, 23].map(|n| block(n, 5)), [(1, 1), (1, 1), (5, 1), (3, 2), (4, 2), (5, 2), (4, 3), (5, 5)]);
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

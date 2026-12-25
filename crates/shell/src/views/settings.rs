@@ -180,6 +180,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Tray => tr("Background icons"),
     }
 }
 
@@ -238,10 +239,16 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed()) {
+            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
+            let at = |name, to: Tray| (name, cfg.tray() == to, Rc::new(move |c: &mut Config| c.put_tray(to)) as Change);
+            l.pick(
+                tr("Background icons"),
+                tr("Programs that run without a window"),
+                &[at(tr("In Quick settings"), Tray::Quick), at(tr("Behind an arrow"), Tray::Arrow), at(tr("On the bar"), Tray::Bar)],
+            );
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);

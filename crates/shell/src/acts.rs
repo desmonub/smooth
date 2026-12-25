@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -49,7 +50,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
+                    let from = matches!(w, What::Widget(Island::Apps | Island::Tray)).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -469,8 +470,17 @@ impl App {
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
-            if c == tray::Click::Right && self.panel() == Some(&What::Quick(Quick::Main)) {
-                self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
+            let input = screen.input;
+            let on_bar = at.slot == Slot::Bar(Island::Tray);
+            let back = on_bar.then(|| self.in_front());
+            if on_bar {
+                // It has nothing to do with the panel that is open next to it.
+                self.close(c != tray::Click::Right);
+                // Without a panel the keyboard is not ours, so there is none to hand on.
+                util::earn_foreground();
+            }
+            if c == tray::Click::Right && (on_bar || matches!(self.panel(), Some(What::Quick(Quick::Main) | What::Widget(Island::Tray)))) {
+                self.begin_tray_menu(input, t.hwnd, tray::owner_pid(&t), back);
             }
             tray::click(&t, c, x, y);
         }

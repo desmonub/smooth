@@ -3,7 +3,7 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Edge, Island, Tray};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -13,12 +13,15 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
-/// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
+/// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps` and `ctx.tray`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let icons = crate::views::quick::tray(st).len();
+    // The background icons start as an arrow, so they give way before anything else has to.
+    ctx.tray = 0;
+    let mut items: Vec<_> = order.iter().filter(|i| **i != Island::Tray || icons > 0).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // The apps take what the others leave.
     let n = st.tasks.len();
     loop {
@@ -35,6 +38,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
+    }
+    if st.cfg.tray() == Tray::Bar {
+        let free = ctx.w - MARGIN * 2.0 + GAP - items.iter().map(|i| i.w + GAP).sum::<f32>();
+        if let Some(i) = items.iter_mut().find(|i| i.kind == Island::Tray) {
+            ctx.tray = fit_apps(icons, bar::TRAY_SLOT, bar::TRAY_END * 2.0, i.w + free);
+            i.w = bar::size(st, sh, *ctx, Island::Tray).0;
+        }
     }
     let mut placed = row(&items, ctx.w, GAP);
     if let Some((i, s)) = grown {
@@ -88,7 +98,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, tray: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -125,6 +135,37 @@ mod tests {
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
         }
+    }
+    #[test]
+    fn background_icons_shrink_before_anything_else_gives_way() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Disk, Island::Network];
+        let app = |i: usize| smooth_core::tasks::Task { id: i.to_string(), windows: vec![], pinned: true };
+        st.tasks = (0..8).map(app).collect();
+        let place = |st: &State, w: f32| {
+            let mut ctx = screen(w, 900.0).0;
+            let v = islands(st, &sh, &mut ctx, None);
+            assert!(v.iter().all(|(i, r)| r.x >= MARGIN && r.right() <= w - MARGIN + 1.0 || i.fixed()), "{v:?} on {w}");
+            (ctx, v)
+        };
+        st.cfg.put_tray(Tray::Bar);
+        assert!(place(&st, 1920.0).1.iter().all(|i| i.0 != Island::Tray), "no icons, no island");
+        st.tray = vec![smooth_platform::tray::Icon::made_up("", smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![0; 4] }); 10];
+        let mut seen = std::collections::BTreeSet::new();
+        for w in (900..2000).step_by(3).map(|w| w as f32) {
+            // Behind the arrow it is the same small thing, however many there are.
+            st.cfg.put_tray(Tray::Arrow);
+            let (least, arrow) = place(&st, w);
+            assert!(least.tray == 0 && arrow.iter().all(|(i, r)| *i != Island::Tray || r.w == bar::H));
+            // On the bar they only take what everything else leaves over.
+            st.cfg.put_tray(Tray::Bar);
+            let (ctx, v) = place(&st, w);
+            assert_eq!((ctx.apps, v.iter().map(|i| i.0).collect::<Vec<_>>()), (least.apps, arrow.iter().map(|i| i.0).collect()), "on {w}");
+            seen.insert(ctx.tray);
+        }
+        // Never nine: the arrow does not stand for a single icon that would fit in its place.
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]);
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {

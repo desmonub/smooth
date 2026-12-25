@@ -95,11 +95,12 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Tray,
 }
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
+        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -170,6 +171,8 @@ pub struct Bar {
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
+    /// The island of background icons is only an arrow that opens them.
+    pub tray_arrow: bool,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
 }
@@ -214,6 +217,16 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
+}
+
+/// Where the icons of programs in the background are, besides Quick settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tray {
+    Quick,
+    /// An island that is only an arrow, and opens them.
+    Arrow,
+    /// An island with the icons on it, as many as there is room for.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -293,6 +306,7 @@ impl Default for Bar {
             labels: true,
             pins: None,
             hidden_apps: vec![],
+            tray_arrow: false,
             icons: BTreeMap::new(),
             start_pins: None,
         }
@@ -344,6 +358,21 @@ impl Ai {
     }
 }
 impl Config {
+    pub fn tray(&self) -> Tray {
+        match self.bar.tray_arrow {
+            _ if !self.bar.order.contains(&Island::Tray) => Tray::Quick,
+            true => Tray::Arrow,
+            false => Tray::Bar,
+        }
+    }
+    pub fn put_tray(&mut self, to: Tray) {
+        self.bar.tray_arrow = to == Tray::Arrow;
+        if to == Tray::Quick {
+            self.bar.order.retain(|i| *i != Island::Tray);
+        } else if !self.bar.order.contains(&Island::Tray) {
+            self.bar.order.push(Island::Tray);
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -426,6 +455,20 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn background_icons_come_out_where_they_are_told_to() {
+        assert_eq!(Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]\n").tray(), Tray::Quick, "older settings change nothing");
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"tray\", \"pill\", \"apps\"]\n");
+        assert_eq!(c.tray(), Tray::Bar);
+        // It keeps its place when only the look of it changes, and starts at the end.
+        c.put_tray(Tray::Arrow);
+        assert_eq!((c.tray(), c.bar.order[1]), (Tray::Arrow, Island::Tray));
+        c.put_tray(Tray::Quick);
+        assert_eq!((c.tray(), c.bar.order.contains(&Island::Tray)), (Tray::Quick, false));
+        c.put_tray(Tray::Bar);
+        assert!(c.bar.order.ends_with(&[Island::Apps, Island::Tray]));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

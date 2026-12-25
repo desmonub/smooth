@@ -53,7 +53,8 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+mode, colour picker, night light, and the icons other programs keep in the notification area. Those can also have an island of
+their own, behind an arrow or right on the bar: *Settings → Bar → Background icons*.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
