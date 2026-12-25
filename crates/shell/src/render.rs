@@ -91,8 +91,37 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
-        "notes" => {
+        "notes" | "notes-groups" | "notes-open" | "notes-stack" | "notes-one" | "notes-empty" => {
             st.tab = Tab::Notes;
+            match name {
+                "notes" => {}
+                "notes-empty" => st.notes.clear(),
+                _ => busy(st, name == "notes-one"),
+            }
+            st.fold();
+            if let Some(g) = st.groups().into_iter().next().filter(|_| name == "notes-open" || name == "notes-stack") {
+                st.unfolded.insert(g.key);
+                st.unfolded.extend(g.stacks.into_iter().next().map(|s| s.key).filter(|_| name == "notes-stack"));
+            }
+            What::Home
+        }
+        "stash" | "stash-texts" | "stash-links" | "stash-pictures" | "stash-empty" | "stash-off" => {
+            copy(st);
+            let utc = os::util::now();
+            for (id, ago) in [(1, 30), (2, 26), (3, 70), (4, 50)] {
+                if let Some(i) = st.stash.items.iter_mut().find(|i| i.id == id) {
+                    i.at = utc - ago * 3600;
+                }
+            }
+            st.stash.items.sort_by_key(|i| std::cmp::Reverse(i.at));
+            match name {
+                "stash-texts" => st.sort = Sort::Texts,
+                "stash-links" => st.sort = Sort::Links,
+                "stash-pictures" => st.sort = Sort::Pictures,
+                "stash" => {}
+                _ => st.stash = Default::default(),
+            }
+            st.cfg.feeds.clipboard = name != "stash-off";
             What::Home
         }
         "shelf" | "shelf-empty" | "shelf-over" | "shelf-bar" | "shelf-bar-empty" | "shelf-bar-over" | "shelf-island" | "shelf-island-over" => {
@@ -250,6 +279,45 @@ fn background(st: &mut State, n: usize) {
         let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
         st.icons.borrow_mut().insert(format!("tray:{i}"), b);
     }
+}
+
+/// An afternoon on which one program had a lot to say, and nobody else, or some others in between.
+fn busy(st: &mut State, one: bool) {
+    let utc = os::util::now();
+    let first = st.notes.pop().unwrap();
+    let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago: i64| os::notify::Note {
+        id,
+        app: app.into(),
+        aumid: aumid.into(),
+        title: title.into(),
+        body: body.into(),
+        at: utc - ago * 60,
+        ..first.clone()
+    };
+    const TERMINAL: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+    let mut v: Vec<_> = [
+        ("garden · build · done", "All 214 checks passed. The pictures for the spring page are smaller now, and the page opens in half the time.", 0),
+        ("garden · build · done", "The list of seeds is sorted by month.", 4),
+        ("recipes · done", "Soup for four, and the shopping list that goes with it.", 6),
+        ("garden · build · done", "Nothing had changed since the last time.", 11),
+        ("recipes · failed", "The oven temperature is missing on page 3.", 19),
+        ("garden · build · done", "The first version, with a map of the beds.", 34),
+        ("backup · done", "", 48),
+    ]
+    .iter()
+    .zip(10..)
+    .map(|((t, b, ago), id)| note(id, "Terminal", TERMINAL, t, b, *ago))
+    .collect();
+    if !one {
+        v.extend([
+            note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 3),
+            note(2, "Mail", "MSEdge", "Harbour library", "Two of your books are due on Friday.", 95),
+            note(3, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 14),
+            note(4, "Paint", "Microsoft.Paint_8wekyb3d8bbwe!App", "Saved", "The poster is in Pictures.", 130),
+        ]);
+    }
+    v.sort_by_key(|n| std::cmp::Reverse(n.at));
+    st.notes = v;
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.

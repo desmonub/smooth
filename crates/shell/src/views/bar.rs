@@ -704,7 +704,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(8.0);
             f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(vec![n.id]));
             });
             f.gap(12.0);
         }

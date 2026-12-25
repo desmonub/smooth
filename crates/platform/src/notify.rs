@@ -29,10 +29,11 @@ pub enum Event {
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Cmd {
     Look,
-    Remove(u32),
+    /// All at once, or the ones still waiting for their turn would come back for a moment.
+    Remove(Vec<u32>),
     Clear,
 }
 
@@ -102,8 +103,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // The change event only works for packaged apps, so look every now and then.
             // One look costs well under a millisecond when nothing changed.
             match rx.recv_timeout(Duration::from_millis(1500)) {
-                Ok(Cmd::Remove(id)) => {
-                    let _ = l.RemoveNotification(id);
+                Ok(Cmd::Remove(ids)) => {
+                    for id in ids {
+                        let _ = l.RemoveNotification(id);
+                    }
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
