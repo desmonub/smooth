@@ -33,7 +33,8 @@ Each monitor has a pair of windows covering all of it:
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
 One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
+resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
 

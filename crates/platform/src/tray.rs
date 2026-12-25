@@ -16,11 +16,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Icon {
     pub hwnd: isize,
     pub uid: u32,
     guid: u128,
+    /// Window handles, list positions and tooltips can all change during a session.
+    pub pin_key: String,
     pub tip: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,
@@ -29,10 +31,34 @@ pub struct Icon {
 }
 
 impl Icon {
+    pub fn available(&self) -> bool {
+        !self.hidden && !self.of_windows() && self.image.is_some()
+    }
+
     /// Volume, network, battery and notifications, which Windows itself puts there.
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
     }
+}
+
+fn guid_key(guid: u128) -> String {
+    format!("guid:{guid:032x}")
+}
+fn app_key(exe: &str, uid: u32) -> String {
+    format!("app:{}:{uid}", crate::util::file_stem(exe).to_lowercase())
+}
+fn pin_key(r: &Request, by_guid: bool) -> String {
+    if by_guid {
+        return guid_key(r.guid);
+    }
+    let h = hwnd(r.hwnd);
+    if let Some(path) = crate::util::process_path(crate::wins::pid(h)) {
+        return app_key(&path, r.uid);
+    }
+    // A higher-integrity process may not allow a query for its executable.
+    let mut name = [0u16; 256];
+    let len = unsafe { GetClassNameW(h, &mut name) };
+    format!("class:{}:{}", String::from_utf16_lossy(&name[..len as usize]), r.uid)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,7 +139,7 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, tip: String::new(), image: None, hidden: false, callback: 0, version: 0 });
+                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, pin_key: pin_key(r, by_guid), ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].clone();
@@ -258,7 +284,19 @@ impl Host {
             for k in self.memory.silent(&here) {
                 let Some(h) = window(&k.class, &k.key.exe) else { continue };
                 let image = Pixels { w: k.size.0, h: k.size.1, bgra: k.picture.clone() };
-                self.icons.push(Icon { hwnd: id(h), uid: k.key.uid, guid: k.key.guid, tip: k.tip.clone(), image: Some(image.into()), hidden: false, callback: k.callback, version: k.version });
+                // The same as when it was sent, so an icon pinned to the bar stays there.
+                let pin_key = if k.key.guid != 0 { guid_key(k.key.guid) } else { app_key(&k.key.exe, k.key.uid) };
+                self.icons.push(Icon {
+                    hwnd: id(h),
+                    uid: k.key.uid,
+                    guid: k.key.guid,
+                    pin_key,
+                    tip: k.tip.clone(),
+                    image: Some(image.into()),
+                    hidden: false,
+                    callback: k.callback,
+                    version: k.version,
+                });
                 changed = true;
             }
         }
@@ -289,6 +327,19 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
     }
     LRESULT(out as isize)
+}
+
+/// Programs look on the first taskbar for the window that keeps the list of tasks. Without it `ITaskbarList` refuses to
+/// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again.
+unsafe fn lend_tasks(h: HWND) {
+    const NAME: PCWSTR = w!("TaskbandHWND");
+    unsafe {
+        let real = explorer().map(|e| GetPropW(e, NAME)).unwrap_or_default();
+        if real == GetPropW(h, NAME) {
+            return;
+        }
+        let _ = if real.is_invalid() { RemovePropW(h, NAME).map(|_| ()) } else { SetPropW(h, NAME, Some(real)) };
+    }
 }
 
 const RAISE: usize = 1;
@@ -347,6 +398,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 ok
             }
             WM_TIMER => {
+                lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -365,6 +417,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
+                let _ = RemovePropW(h, w!("TaskbandHWND"));
                 HOST.with_borrow_mut(|host| host.iter_mut().for_each(Host::write));
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -392,6 +445,7 @@ pub fn start(post: Post<Event>) {
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
+        lend_tasks(h);
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
@@ -524,8 +578,12 @@ mod tests {
         let mut l = vec![];
         let go = |l: &mut Vec<Icon>, b: Vec<u8>| apply(l, &parse(&b).unwrap(), |_| None);
         assert_eq!(go(&mut l, named(ADD, 67296, NIS_HIDDEN.0)), Some(true));
+        let key = l[0].pin_key.clone();
         assert_eq!(go(&mut l, named(MODIFY, 0, 0)), Some(true), "it comes out of hiding");
         assert_eq!((l.len(), l[0].hwnd, l[0].hidden), (1, 67296, false));
+        go(&mut l, named(DELETE, 67296, 0));
+        go(&mut l, named(ADD, 72951, 0));
+        assert_eq!(l[0].pin_key, key);
     }
     #[test]
     fn an_icon_is_where_it_was_clicked() {
