@@ -12,7 +12,9 @@ const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
 /// The way back and the name above an open folder.
-const HEAD: f32 = 36.0;
+const HEAD: f32 = 42.0;
+/// What the apps of a folder lie on: how far down in its place, and how large.
+const PLATE: (f32, f32) = (13.0, 44.0);
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -40,6 +42,16 @@ fn sorted(st: &State) -> (Vec<Full<'_, App>>, Vec<&App>) {
 pub fn opened(st: &State) -> Option<Full<'_, App>> {
     let name = st.folder.as_deref()?;
     sorted(st).0.into_iter().find(|f| f.0.name == name)
+}
+/// Where the open folder lies in the list of everything: across, as a share of its width, and down.
+pub fn origin(st: &State) -> Option<(f32, f32)> {
+    let name = &opened(st)?.0.name;
+    let i = sorted(st).0.iter().position(|f| f.0.name == *name)?;
+    Some((((i % COLS) as f32 + 0.5) / COLS as f32, above(st) + 34.0 + (i / COLS) as f32 * TILE + PLATE.0 + PLATE.1 / 2.0))
+}
+/// Pins and recent files, over all apps.
+fn above(st: &State) -> f32 {
+    30.0 + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
 }
 fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
@@ -71,27 +83,16 @@ pub fn draw(ui: &mut Ui) {
     }
     let mut foot = a.cut_bottom(40.0);
     a.cut_bottom(10.0);
-    let open = opened(st);
-    let (full, loose) = sorted(st);
-    let list = 30.0
-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
-        + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + (full.len() + loose.len()).div_ceil(COLS) as f32 * TILE };
-    match &open {
-        Some((f, apps)) => {
-            let mut h = a.cut_top(HEAD);
-            ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Folder(None));
-            h.cut_left(6.0);
-            if st.field == Some(Field::Folder) {
-                ui.field(h.cut_left(280.0).center(280.0, 34.0), Field::Folder, tr("Name of the folder"), None, 14.0);
-            } else {
-                ui.text(&f.name, h, 15.0, 600, c.text);
-            }
-            a.cut_top(6.0);
-            ui.out.body = Some((a, apps.len().div_ceil(COLS) as f32 * TILE));
+    let tiles = |n: usize| n.div_ceil(COLS) as f32 * TILE;
+    let list = match opened(st) {
+        Some((_, apps)) => HEAD + tiles(apps.len()),
+        None if listed(st).is_empty() => above(st),
+        None => {
+            let (full, loose) = sorted(st);
+            above(st) + 34.0 + tiles(full.len() + loose.len())
         }
-        None => ui.out.body = Some((a, list)),
-    }
+    };
+    ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
@@ -133,7 +134,7 @@ fn folder(ui: &mut Ui, r: Rect, (f, apps): &Full<App>) {
     let s = ui.spot(q, &f.name, 16.0, Act::Folder(Some(f.name.clone())));
     s.alt = Act::Open(What::Menu(Menu::Folder(f.name.clone())));
     s.detail = format!("{}, {}", tr("Folder"), plural(apps.len() as u64, "app", "apps", ["aplikacja", "aplikacje", "aplikacji"]));
-    let plate = rect(q.cx() - 22.0, q.y + 10.0, 44.0, 44.0);
+    let plate = rect(q.cx() - PLATE.1 / 2.0, r.y + PLATE.0, PLATE.1, PLATE.1);
     ui.p.fill(plate, 12.0, ui.c.track);
     for (i, a) in apps.iter().take(4).enumerate() {
         let key = ui.st.cfg.bar.icons.get(&a.id).unwrap_or(&a.id);
@@ -145,7 +146,17 @@ fn folder(ui: &mut Ui, r: Rect, (f, apps): &Full<App>) {
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    if let Some((_, apps)) = opened(st) {
+    if let Some((f, apps)) = opened(st) {
+        // Its name is part of the list, so that all of it comes out of the folder together.
+        let mut h = a.cut_top(HEAD);
+        h.cut_bottom(6.0);
+        ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Folder(None));
+        h.cut_left(6.0);
+        if st.field == Some(Field::Folder) {
+            ui.field(h.cut_left(280.0).center(280.0, 34.0), Field::Folder, tr("Name of the folder"), None, 14.0);
+        } else {
+            ui.text(&f.name, h, 15.0, 600, c.text);
+        }
         for row in apps.chunks(COLS) {
             for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
                 tile(ui, r, &app.id);
@@ -262,5 +273,28 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);
         ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_folder_opens_out_of_its_tile() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.apps = (0..20).map(|i| App { id: format!("a{i}"), ..Default::default() }).collect();
+        for i in 0..8 {
+            folders::put(&mut st.cfg.search.folders, &format!("a{i}"), Some(&format!("f{i}")));
+        }
+        assert_eq!(origin(&st), None);
+        st.folder = Some("f7".into());
+        // The second in the second row, under one row of pins and two headings.
+        let (x, y) = origin(&st).unwrap();
+        assert_eq!((x, y), (1.5 / COLS as f32, 30.0 + TILE + 34.0 + TILE + 35.0));
+        st.recent = vec![Default::default(); 3];
+        assert_eq!(origin(&st).unwrap().1, y + 34.0 + 2.0 * 48.0);
+        st.folder = Some("gone".into());
+        assert_eq!(origin(&st), None);
     }
 }

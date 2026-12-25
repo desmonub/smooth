@@ -114,7 +114,7 @@ pub struct Key {
 pub enum Change {
     /// The same list: paint in place.
     InPlace,
-    /// The same panel, another list in it: the chrome stays, only the list cross-fades.
+    /// The same panel, another list in it: the chrome stays, only the list cross-fades, or opens out of its place.
     Content,
     /// Another panel: the whole page cross-fades.
     Page,
@@ -157,6 +157,12 @@ pub fn key(st: &State, w: &What) -> Key {
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
+}
+
+/// Where in the list before it this one comes from, if it is what was behind one of the places there:
+/// across, as a share of its width, and down.
+pub fn origin(st: &State, w: &What) -> Option<(f32, f32)> {
+    matches!(w, What::Start).then(|| start::origin(st)).flatten()
 }
 
 /// Size in units of the interface, before scaling.

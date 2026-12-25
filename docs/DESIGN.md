@@ -179,7 +179,9 @@ goes, and a screenshot that nobody took flies back into the pill.
 
 The list of all apps can have folders (`core/folders.rs`). They are in the settings, as names with app ids (`[[search.folders]]`), and an app is in one
 of them or in none. An id that is not installed is not shown but kept, so an app that is removed and comes back is where it was. A folder
-goes with its last id. An open folder takes the place of the list under the search field, and Escape leads back before it closes Start.
+goes with its last id. An open folder takes the place of the list under the search field: it
+grows out of its tile while the list behind steps back, and shrinks into it again (`Swap` in `shell/surface.rs`). Escape leads back before it
+closes Start, to where the list was scrolled.
 Pins and the search do not know about folders.
 
 ## Taskbar
