@@ -15,7 +15,8 @@ pub const BIG: &str = "big:";
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
-        return apps::preview(p, 256);
+        // The preview of a folder comes on a white ground.
+        return if std::path::Path::new(p).is_dir() { apps::icon(p, 256) } else { apps::preview(p, 256) };
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));

@@ -82,6 +82,17 @@ pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     }
 }
 
+/// Which of these widths something on the bar may have, given from the widest to the narrowest: the
+/// first that fits into the room the others leave, or the narrowest.
+pub fn widest(widths: &[f32], room: f32) -> usize {
+    widths.iter().position(|w| *w <= room).unwrap_or(widths.len().saturating_sub(1))
+}
+
+/// How many columns of at least `least` stand next to each other.
+pub fn columns(w: f32, least: f32, gap: f32) -> usize {
+    (((w + gap) / (least + gap)).floor() as usize).max(1)
+}
+
 /// Where a dragged thing belongs, given the centres of all things in order (its own included).
 /// A neighbour gives way only once the pointer passes its centre.
 pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
@@ -178,6 +189,16 @@ mod tests {
     #[test]
     fn a_block_leaves_no_ragged_end() {
         assert_eq!([0, 1, 5, 6, 7, 10, 11, 23].map(|n| block(n, 5)), [(1, 1), (1, 1), (5, 1), (3, 2), (4, 2), (5, 2), (4, 3), (5, 5)]);
+    }
+    #[test]
+    fn what_can_be_narrower_takes_what_fits() {
+        let w = [150.0, 120.0, 90.0, 50.0];
+        assert_eq!([200.0, 150.0, 149.0, 90.0, 50.0, 10.0, -300.0].map(|room| widest(&w, room)), [0, 0, 1, 2, 3, 3, 3]);
+        assert_eq!((widest(&[50.0], 0.0), widest(&[], 100.0)), (0, 0));
+    }
+    #[test]
+    fn a_grid_fills_its_width() {
+        assert_eq!([598.0, 552.0, 551.0, 414.0, 100.0, 0.0].map(|w| columns(w, 132.0, 8.0)), [4, 4, 3, 3, 1, 1]);
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

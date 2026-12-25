@@ -158,6 +158,10 @@ Home shows it by day, below what is kept (`Stash::parts`). It uses the same kind
 The shelf is part of the same list. It is a tab in what the pill opens, or an island of its own, never both (`Config::shelf`). What was dropped on it is marked (`StashItem::shelf`), so it is opened, copied and dragged by
 the same code, but it does not grow old and is not swept away with the rest. A file on it is only a path: the file stays where it is.
 
+A large shelf (`shelf_size = "large"` under `[home]`) shows previews, on the panel and of the three newest things on the bar. They are loaded like icons,
+and only for what is in sight. On the bar it takes nothing from the others: `layout::islands` gives it the widest of its forms (`bar::shelf_widths`)
+that leaves room for every app, down to the small one, before any app or widget has to go.
+
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
 sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
@@ -308,7 +312,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `smooth --try` starts beside the taskbar and takes no keys.
-- `smooth --render <view> out.png [light] [pl] [scale=1.5] [scroll=200] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `smooth --render <view> out.png [light] [pl] [scale=1.5] [scroll=200] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`, `shelf`, `shelf-large-bar`,
   `month`, `notes`, `notes-groups`, `notes-open`, `notes-stack`, `notes-one`, `stash`, `stash-texts`, `stash-empty`,
   `start`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `tray`, `tray-arrow`, `tray-more`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
