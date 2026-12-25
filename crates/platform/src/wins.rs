@@ -423,7 +423,7 @@ pub fn listed_game(exe: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
-    /// Something appeared, disappeared, moved between desktops or was minimised.
+    /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
     List,
     /// Another process took the foreground.
     Foreground,
@@ -456,8 +456,8 @@ pub fn watch(post: Post<Change>) {
                 follow(h);
                 Change::Foreground
             }
-            EVENT_SYSTEM_MOVESIZEEND if !FOLLOW.load(Relaxed) => return,
-            EVENT_SYSTEM_MOVESIZEEND => Change::Moved,
+            // It may be on another screen now, which changes the list.
+            EVENT_SYSTEM_MOVESIZEEND => Change::List,
             EVENT_OBJECT_LOCATIONCHANGE => {
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {

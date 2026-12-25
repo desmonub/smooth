@@ -281,7 +281,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_folder_opens_out_of_its_tile() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = (0..20).map(|i| App { id: format!("a{i}"), ..Default::default() }).collect();
         for i in 0..8 {
