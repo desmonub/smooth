@@ -143,6 +143,13 @@ mouse from ours, or the bar would stand still for as long. Only copying is offer
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
 goes, and a screenshot that nobody took flies back into the pill.
 
+## Folders in Start
+
+The list of all apps can have folders (`core/folders.rs`). They are in the settings, as names with app ids (`[[search.folders]]`), and an app is in one
+of them or in none. An id that is not installed is not shown but kept, so an app that is removed and comes back is where it was. A folder
+goes with its last id. An open folder takes the place of the list under the search field, and Escape leads back before it closes Start.
+Pins and the search do not know about folders.
+
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file
@@ -270,7 +277,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

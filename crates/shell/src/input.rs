@@ -744,6 +744,12 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    Some(Field::Folder) => {
+                        // The old name stays.
+                        self.st.drafts.remove(&Field::Folder);
+                        self.set_field(Some(Field::Search));
+                    }
+                    _ if self.panel() == Some(&What::Start) && crate::views::start::opened(&self.st).is_some() => self.act(Act::Folder(None), self.keyboard()),
                     _ => self.close(true),
                 }
                 return;
