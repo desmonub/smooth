@@ -6,12 +6,24 @@ use smooth_compose::Align;
 use smooth_core::config::Shelf;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
-use smooth_core::stash::{Stash, StashItem, StashKind};
+use smooth_core::stash::{Part, Sort, Stash, StashItem, StashKind};
+use smooth_core::toast::{Group, Stack};
 use smooth_core::{rect, Rect};
+use smooth_platform::notify::Note;
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// The list when there is more in it than fits, and room on the screen.
+const TALL: f32 = 320.0;
+/// What can be done with the whole list, above it.
+const TOOLS: f32 = 30.0;
+const HEADING: f32 = 26.0;
+/// The line with the name of a sender, and the newest message below it while the group is closed.
+const NAME: f32 = 34.0;
+const NEWEST: f32 = 42.0;
+/// Where the words of a notification begin, beside the icon.
+const SIDE: f32 = 52.0;
 /// How things stand on the shelf.
 const COLS: usize = 4;
 
@@ -41,7 +53,8 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+/// Everything but the list.
+fn around(st: &State) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
@@ -51,12 +64,32 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 52.0 + 10.0;
     }
     if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
+        y += 36.0 + 10.0 + 10.0;
     }
     if h.calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
-    (W, y.min(ctx.h - 24.0))
+    y
+}
+/// The same height on every tab, however much is unfolded, so that nothing moves away from under the pointer.
+/// It never takes the room of the calendar.
+fn list_height(st: &State, ctx: Ctx) -> f32 {
+    let extra = |t| match t {
+        Tab::Stash => TOOLS + HEADING,
+        Tab::Notes => TOOLS,
+        _ => 0.0,
+    };
+    let most = tabs(st).into_iter().map(|t| rows(st, t) as f32 * row_height(t) + extra(t)).fold(0.0, f32::max);
+    if most > LIST {
+        (ctx.h - 24.0 - around(st)).clamp(LIST, TALL)
+    } else {
+        LIST
+    }
+}
+
+pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let list = if tab(st).is_some() { list_height(st, ctx) } else { 0.0 };
+    (W, (around(st) + list).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -104,7 +137,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        let mut list = a.cut_top(list_height(st, ui.ctx));
         a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
@@ -115,19 +148,34 @@ pub fn draw(ui: &mut Ui) {
             shelf(ui, list);
         } else if rows == 0 {
             match on {
+                Tab::Stash if !st.cfg.feeds.clipboard => {
+                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::STASH, tr("What you copy is not remembered"), tr("You decide that in the settings, under Privacy"));
+                    let b = rect(list.cx() - 80.0, list.cy() + 26.0, 160.0, 32.0);
+                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Privacy)));
+                }
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
                 Tab::Shelf => {}
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                    let b = rect(list.cx() - 80.0, list.cy() + 26.0, 160.0, 32.0);
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
             }
         } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            let total = match on {
+                Tab::Stash => {
+                    stash_tools(ui, list.cut_top(TOOLS));
+                    stash_height(st)
+                }
+                Tab::Notes => {
+                    notes_tools(ui, list.cut_top(TOOLS));
+                    st.groups().iter().map(|g| group_height(ui, g)).sum()
+                }
+                _ => rows as f32 * row_height(on),
+            };
+            ui.out.body = Some((list, total));
         }
     }
     if h.calendar {
@@ -254,35 +302,7 @@ pub fn body(ui: &mut Ui) {
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {
-        Tab::Stash => {
-            for i in st.stash.copied() {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                let title = super::clips::title(i);
-                let sub = if matches!(i.kind, StashKind::Code { .. }) { super::clips::about(i) } else { String::new() };
-                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), 12.0, Act::StashCopy(i.id));
-                s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
-                s.take = Some(i.id);
-                r.cut_left(6.0);
-                super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
-                r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
-                if i.pinned {
-                    ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
-                }
-                ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
-                r.cut_right(8.0);
-                if sub.is_empty() {
-                    ui.text(&title, r, 13.0, 400, c.text);
-                } else {
-                    ui.text(&title, rect(r.x, r.y + 5.0, r.w, 20.0), 14.0, 600, c.text);
-                    ui.text(&sub, rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, c.dim);
-                }
-            }
-            let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
-            ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
-        }
+        Tab::Stash => stash(ui),
         Tab::Shelf => shelf_body(ui),
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -304,22 +324,209 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            for n in &st.notes {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
-                r.cut_left(8.0);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+            for g in st.groups() {
+                let r = a.cut_top(group_height(ui, &g));
+                group(ui, &g, r);
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
+}
+
+/// What the stash shows; a kind of which nothing is left gives way to everything.
+fn sort(st: &State) -> Sort {
+    Some(st.sort).filter(|s| st.stash.sorts().contains(s)).unwrap_or_default()
+}
+fn parts(st: &State) -> Vec<(Part, Vec<&StashItem>)> {
+    let today = st.today().at(0) - (st.now - super::bar::utc(st));
+    st.stash.parts(sort(st), today)
+}
+fn stash_height(st: &State) -> f32 {
+    let parts = parts(st);
+    let n: usize = parts.iter().map(|p| p.1.len()).sum();
+    // One heading alone says nothing.
+    n as f32 * row_height(Tab::Stash) + if parts.len() > 1 { parts.len() as f32 * HEADING } else { 0.0 } + if sort(st) == Sort::All { 34.0 } else { 0.0 }
+}
+/// The kinds there are, and the way to the search.
+fn stash_tools(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = rect(r.x, r.y, r.w, 26.0);
+    ui.icon_button(a.cut_right(30.0).center(26.0, 26.0), g::SEARCH, tr("Search what you copied"), Act::Open(What::Clips)).tip = Some(tr("Search what you copied").into());
+    for s in st.stash.sorts() {
+        let (name, on) = (super::clips::sort_name(s), s == sort(st));
+        let b = a.cut_left(ui.p.measure(name, 12.0, 600) + 20.0);
+        a.cut_left(2.0);
+        if on {
+            ui.p.fill(b, 13.0, c.track);
+        }
+        ui.center(name, b, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        ui.spot(b, name, 13.0, Act::Sort(s)).role = Role::Radio(on);
+    }
+}
+fn stash(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    let parts = parts(st);
+    for (part, items) in &parts {
+        if parts.len() > 1 {
+            let name = match part {
+                Part::Kept => tr("Kept"),
+                Part::Today => tr("Today"),
+                Part::Yesterday => tr("Yesterday"),
+                Part::Earlier => tr("Earlier"),
+            };
+            let r = a.cut_top(HEADING);
+            ui.text(name, rect(r.x + 6.0, r.y + 4.0, r.w - 12.0, r.h - 4.0), 12.0, 600, c.faint);
+        }
+        for i in items {
+            let r = a.cut_top(row_height(Tab::Stash));
+            stashed(ui, i, r);
+        }
+    }
+    if sort(st) == Sort::All {
+        ui.button(a.center(166.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+    }
+}
+fn stashed(ui: &mut Ui, i: &StashItem, mut r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let hit = rect(r.x, r.y + 1.0, r.w, r.h - 2.0);
+    let title = super::clips::title(i);
+    let sub = super::clips::about(i);
+    let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), 12.0, Act::StashCopy(i.id));
+    s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
+    s.take = Some(i.id);
+    r.cut_left(6.0);
+    super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
+    r.cut_left(10.0);
+    ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+    if i.pinned {
+        ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
+    }
+    ui.right(&ago(st, i.at), r.cut_right(58.0), 11.5, 400, c.faint);
+    r.cut_right(8.0);
+    let (size, weight) = match i.kind {
+        StashKind::Text(_) => (13.0, 400),
+        StashKind::Code { .. } => (14.0, 600),
+        _ => (13.0, 600),
+    };
+    if sub.is_empty() {
+        ui.text(&title, r, size, weight, c.text);
+    } else {
+        ui.text(&title, rect(r.x, r.y + 5.0, r.w, 20.0), size, weight, c.text);
+        ui.text(&sub, rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, c.dim);
+    }
+}
+
+/// How many programs there is something from, and the way to be rid of all of it.
+fn notes_tools(ui: &mut Ui, r: Rect) {
+    let mut a = rect(r.x, r.y, r.w, 26.0);
+    let clear = tr("Clear everything");
+    let w = ui.p.measure(clear, 13.0, 600) + 20.0;
+    ui.button(a.cut_right(w), None, clear, Kind::Quiet, Act::NotesClear);
+    let n = smooth_core::i18n::plural(ui.st.groups().len() as u64, "app", "apps", ["aplikacja", "aplikacje", "aplikacji"]);
+    ui.text(&n, a.inset(8.0, 0.0), 12.0, 400, ui.c.dim);
+}
+/// Within a group each takes what its words need.
+fn note_height(ui: &Ui, n: &Note) -> f32 {
+    match ui.p.measure(&words(n), 12.0, 400) {
+        0.0 => 34.0,
+        w if w <= W - 2.0 * PAD - SIDE - 30.0 => 48.0,
+        _ => 64.0,
+    }
+}
+fn words(n: &Note) -> String {
+    n.body.replace('\n', " ")
+}
+fn group_height(ui: &Ui, g: &Group) -> f32 {
+    match g.all.len() {
+        1 => row_height(Tab::Notes),
+        _ if g.open => NAME + g.listed().map(|(i, _)| note_height(ui, &ui.st.notes[i])).sum::<f32>() + 6.0,
+        _ => NAME + NEWEST + 4.0,
+    }
+}
+/// All that one program has sent: a card with the newest of it, or a list of its own.
+fn group(ui: &mut Ui, g: &Group, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let n = &st.notes[g.all[0]];
+    if g.all.len() == 1 {
+        return note(ui, n, None, r, true);
+    }
+    let mut a = rect(r.x, r.y, r.w, r.h - 4.0);
+    ui.p.fill(a, 14.0, c.card);
+    let mut head = a.cut_top(NAME);
+    let s = ui.spot(head.inset(2.0, 2.0), &format!("{}, {}", n.app, g.all.len()), 12.0, Act::Unfold(g.key.clone()));
+    s.role = Role::Toggle(g.open);
+    head.cut_left(8.0);
+    let icon = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(st.sender(n)) };
+    ui.picture(&icon, head.cut_left(34.0).center(22.0, 22.0));
+    head.cut_left(10.0);
+    dismiss(ui, g.all.iter().map(|i| st.notes[*i].id).collect(), head.cut_right(30.0));
+    if !g.open {
+        ui.right(&ago(st, n.at), head.cut_right(60.0).inset(4.0, 0.0), 11.5, 400, c.faint);
+    }
+    let w = (ui.p.measure(&n.app, 13.0, 600) + 2.0).min(head.w - 60.0);
+    ui.text(&n.app, head.cut_left(w), 13.0, 600, c.text);
+    head.cut_left(8.0);
+    count(ui, g.all.len(), g.open, head);
+    if g.open {
+        for (i, stack) in g.listed() {
+            let n = &st.notes[i];
+            let r = a.cut_top(note_height(ui, n));
+            note(ui, n, stack, r, false);
+        }
+        return;
+    }
+    ui.spot(a.inset(2.0, 0.0), &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
+    let a = rect(a.x + SIDE, a.y, a.w - SIDE - 14.0, a.h);
+    ui.text(&n.title, rect(a.x, a.y, a.w, 18.0), 12.5, 400, c.text);
+    ui.text(&words(n), rect(a.x, a.y + 18.0, a.w, 17.0), 12.0, 400, c.dim);
+}
+/// How many there are, and whether they are on show. Returns how wide that is.
+fn count(ui: &Ui, n: usize, open: bool, r: Rect) -> f32 {
+    let n = n.to_string();
+    let w = ui.p.measure(&n, 11.5, 600);
+    let mut b = rect(r.x, r.cy() - 10.0, w + 30.0, 20.0);
+    ui.p.fill(b, 10.0, ui.c.track);
+    b.cut_left(9.0);
+    ui.text(&n, b.cut_left(w + 1.0), 11.5, 600, ui.c.dim);
+    ui.p.icon(if open { g::UP } else { g::DOWN }, b.cut_left(16.0), 8.0, ui.c.dim);
+    w + 30.0
+}
+fn dismiss(ui: &mut Ui, ids: Vec<u32>, r: Rect) {
+    let label = if ids.len() > 1 { tr("Dismiss all {}").replace("{}", &ids.len().to_string()) } else { tr("Dismiss").into() };
+    let tip = (ids.len() > 1).then(|| label.clone());
+    ui.icon_button(r.center(28.0, 28.0), g::CLOSE, &label, Act::NoteDismiss(ids)).tip = tip;
+}
+/// One notification. In a group it goes without the icon, and may stand for others with the same title.
+fn note(ui: &mut Ui, n: &Note, stack: Option<&Stack>, mut r: Rect, alone: bool) {
+    let (st, c) = (ui.st, ui.c);
+    let hit = if alone { rect(r.x, r.y + 1.0, r.w, r.h - 2.0) } else { rect(r.x + 4.0, r.y, r.w - 8.0, r.h) };
+    ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
+    r.cut_left(8.0);
+    let icon = r.cut_left(34.0);
+    if alone || n.face.is_some() {
+        ui.sender(n, if alone { icon.center(32.0, 32.0) } else { rect(icon.cx() - 13.0, r.y + 8.0, 26.0, 26.0) });
+    }
+    r.cut_left(10.0);
+    let x = r.cut_right(30.0);
+    let ids = match stack {
+        Some(s) => s.all.iter().map(|i| st.notes[*i].id).collect(),
+        None => vec![n.id],
+    };
+    dismiss(ui, ids, if alone { x } else { rect(x.x, r.y + 2.0, x.w, 28.0) });
+    ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
+    let mut title = rect(r.x, r.y + 6.0, r.w - 64.0, 20.0);
+    if let Some(s) = stack {
+        let w = (ui.p.measure(&n.title, 13.0, 600) + 2.0).min(title.w - 54.0);
+        let mut rest = title;
+        title = rest.cut_left(w);
+        rest.cut_left(8.0);
+        let w = count(ui, s.all.len(), s.open, rest);
+        let b = rect(rest.x, rest.cy() - 10.0, w, 20.0);
+        ui.spot(b, &format!("{}, {}", n.title, s.all.len()), 10.0, Act::Unfold(s.key.clone())).role = Role::Toggle(s.open);
+    }
+    ui.text(&n.title, title, 13.0, 600, c.text);
+    let body = if n.body.is_empty() && alone { n.app.clone() } else { words(n) };
+    ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
 }
 
 /// Everything on the shelf, or the place to drop it. The pill and the island show the same one.
@@ -458,4 +665,48 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_long_list_leaves_the_calendar_on_the_screen() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = |h| Ctx { apps: 0, monitor: 0, w: 1366.0, h };
+        assert_eq!(list_height(&st, ctx(1080.0)), LIST, "nothing needs more");
+        st.notes = (1..25).map(|id| Note { id, app: "Terminal".into(), aumid: "t".into(), title: format!("{}", id % 5), body: String::new(), at: 0, face: None }).collect();
+        for month in [false, true] {
+            st.month = month;
+            for h in [640.0, 720.0, 768.0, 864.0, 1080.0, 1440.0] {
+                let list = list_height(&st, ctx(h));
+                assert!((LIST..=TALL).contains(&list) && (list == LIST || around(&st) + list <= h - 24.0), "{h}: {list}");
+                assert!(size(&st, ctx(h)).1 <= h - 24.0);
+                // Neither another tab nor an open group moves anything.
+                for (t, open) in [(Tab::Stash, false), (Tab::Todo, false), (Tab::Notes, true)] {
+                    st.tab = t;
+                    st.unfolded = if open { ["t".to_string()].into() } else { Default::default() };
+                    assert_eq!(list_height(&st, ctx(h)), list);
+                }
+            }
+        }
+        st.month = false;
+        assert_eq!(list_height(&st, ctx(1080.0)), TALL);
+        assert!(list_height(&st, ctx(720.0)) > LIST);
+    }
+    #[test]
+    fn lists_open_folded_up_unless_there_is_only_one() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let note = |id, app: &str, aumid: &str| Note { id, app: app.into(), aumid: aumid.into(), title: "done".into(), body: String::new(), at: 0, face: None };
+        st.notes = vec![note(1, "Terminal", "t"), note(2, "Terminal", "t")];
+        st.sort = Sort::Links;
+        st.fold();
+        assert_eq!((st.sort, st.groups()[0].open), (Sort::All, true));
+        // Without an id the name has to do.
+        st.notes.extend([note(3, "Phone", ""), note(4, "Radio", "")]);
+        st.fold();
+        assert_eq!(st.groups().iter().map(|g| (g.key.as_str(), g.open)).collect::<Vec<_>>(), [("t", false), ("Phone", false), ("Radio", false)]);
+    }
 }
