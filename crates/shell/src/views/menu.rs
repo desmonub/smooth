@@ -82,7 +82,12 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
-            vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
+            // The search finds files that are on no list.
+            if st.cfg.search.recent && st.recent.iter().any(|r| r.1.eq_ignore_ascii_case(path)) {
+                v.extend([None, i(g::CLOSE, tr("Remove from the list"), Act::Unlist(path.clone()))]);
+            }
+            v
         }
         Menu::Bar => {
             let mut v = vec![];
@@ -166,5 +171,20 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_what_is_on_the_list_can_be_taken_off_it() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };
+        let mut st = State::new(Default::default(), look);
+        st.recent = vec![("Plan.txt".into(), r"C:\Notes\Plan.txt".into())];
+        let off = |st: &State, p: &str| items(st, &Menu::File(p.into())).into_iter().flatten().any(|i| matches!(i.act, Act::Unlist(q) if q == p));
+        assert!(off(&st, r"C:\Notes\Plan.txt") && !off(&st, r"C:\Notes\Other.txt"));
+        st.cfg.search.recent = false;
+        assert!(!off(&st, r"C:\Notes\Plan.txt"));
     }
 }

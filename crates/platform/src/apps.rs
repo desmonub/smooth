@@ -364,17 +364,18 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
 }
 
+/// Where Windows keeps a shortcut to each document that was opened.
+fn recent_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Recent"))
+}
+/// The shortcuts in a folder, not those in folders below it.
+fn shortcuts(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "lnk"))
+}
 /// Recently used documents, newest first: name and full path.
 pub fn recent(max: usize) -> Vec<(String, String)> {
-    let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
-    let dir = PathBuf::from(dir).join(r"Microsoft\Windows\Recent");
-    let mut v: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|f| f.path().extension().is_some_and(|e| e == "lnk"))
-        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
-        .collect();
+    let Some(dir) = recent_dir() else { return vec![] };
+    let mut v: Vec<_> = shortcuts(&dir).filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.0));
     let mut out: Vec<(String, String)> = vec![];
     for (_, p) in v.into_iter().take(max * 4) {
@@ -390,6 +391,19 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
         }
     }
     out
+}
+/// Take documents off that list. Only the shortcuts to them go, never the documents.
+pub fn forget_recent(paths: &[String]) {
+    if let Some(dir) = recent_dir().filter(|_| !paths.is_empty()) {
+        forget(&dir, paths);
+    }
+}
+fn forget(dir: &Path, targets: &[String]) {
+    for f in shortcuts(dir) {
+        if link_target(&f.path().to_string_lossy()).is_some_and(|t| targets.iter().any(|p| p.eq_ignore_ascii_case(&t))) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
 }
 fn link_target(lnk: &str) -> Option<String> {
     unsafe {
@@ -515,6 +529,36 @@ mod tests {
         let cmd = format!("{}\\system32\\cmd.exe", std::env::var("SystemRoot").unwrap());
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
+    }
+    #[test]
+    fn a_document_is_forgotten_but_not_deleted() {
+        let dir = std::env::temp_dir().join(format!("smooth-recent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("below")).unwrap();
+        let file = |n: &str| {
+            let p = dir.join(n);
+            std::fs::write(&p, n).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let (plan, other) = (file("Plan.txt"), file("Plan.txt.bak"));
+        let d = dir.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::util::thread("forget", move || {
+            for (link, to) in [("Plan.lnk", &plan), ("Plan (2).lnk", &plan), ("Other.lnk", &other), ("below\\Plan.lnk", &plan), ("Plan.link", &plan)] {
+                write_link(&d.join(link), to, "", "").unwrap();
+            }
+            std::fs::write(d.join("Empty.lnk"), "").unwrap();
+            // As Windows writes it down: the temporary folder may have a short name here.
+            let t = link_target(&d.join("Plan.lnk").to_string_lossy()).unwrap();
+            forget(&d, &[t.to_uppercase()]);
+            tx.send(t).unwrap();
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap().ends_with("Plan.txt"));
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["Empty.lnk", "Other.lnk", "Plan.link", "Plan.txt", "Plan.txt.bak", "below"]);
+        assert!(dir.join("below\\Plan.lnk").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {

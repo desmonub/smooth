@@ -3,6 +3,7 @@
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -241,6 +242,28 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
         self.spot(r, label, r.h / 2.0, act)
+    }
+    /// The buttons at the end of a row in the stash and among the recent files, as many as the settings ask for. They take their
+    /// room off the right side of the row. Without a file the place of its button stays empty, so that the others line up.
+    pub fn row_buttons(&mut self, r: &mut Rect, file: Option<&str>, menu: Menu, remove: (&str, Act)) {
+        const PLACE: f32 = 30.0;
+        let on = &self.st.cfg.rows;
+        let all = [
+            (on.folder, g::FOLDER, tr("Show in folder"), file.map(|f| Act::Reveal(f.into()))),
+            (on.more, g::MORE, tr("More options"), Some(Act::Open(What::Menu(menu)))),
+            (on.remove, g::CLOSE, remove.0, Some(remove.1)),
+        ];
+        let mut a = r.cut_right(all.iter().filter(|b| b.0).count() as f32 * PLACE);
+        if on.folder {
+            // The widest of them, and the text before it should not touch its light.
+            r.cut_right(4.0);
+        }
+        for (_, glyph, label, act) in all.into_iter().filter(|b| b.0) {
+            let b = a.cut_left(PLACE).center(28.0, 28.0);
+            if let Some(act) = act {
+                self.icon_button(b, glyph, label, act).tip = Some(label.into());
+            }
+        }
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {

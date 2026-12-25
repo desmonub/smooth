@@ -344,6 +344,11 @@ impl App {
                 self.close(false);
                 util::thread("open", move || util::reveal(&p));
             }
+            Act::Unlist(p) => {
+                self.st.recent.retain(|r| !r.1.eq_ignore_ascii_case(&p));
+                self.dirty |= topic::SEARCH;
+                jobs::recent(&self.link, Some(p));
+            }
             Act::Copy(t) => {
                 if self.copy(&t) {
                     self.close(true);

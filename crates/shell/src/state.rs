@@ -206,6 +206,8 @@ pub enum Act {
     ScreenDay(i64),
     Url(String),
     Reveal(String),
+    /// Take a file off the list of recent ones. The file itself stays.
+    Unlist(String),
     Copy(String),
     Town(Town),
     Set(Change),
