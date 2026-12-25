@@ -24,6 +24,8 @@ pub struct Wifi {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    /// What Windows calls this one and no other.
+    pub id: String,
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
@@ -211,7 +213,7 @@ pub(crate) fn paired() -> Vec<Bluetooth> {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
                 let number = |k: &HSTRING| d.Properties().ok()?.Lookup(k).ok()?.cast::<windows::Foundation::IReference<u16>>().ok()?.Value().ok();
                 let kind = number(kind[0]).zip(number(kind[1])).map_or(Kind::Other, |(a, b)| of(a, b));
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None, kind })
+                Some(Bluetooth { id: d.Id().ok()?.to_string(), name: d.Name().ok()?.to_string(), connected: on, battery: None, kind })
             })
             .collect())
     };

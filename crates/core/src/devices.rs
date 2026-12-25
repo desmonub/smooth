@@ -57,6 +57,8 @@ impl Charge {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
+    /// What tells it from another of the same name. More than one where it was found in more than one way.
+    pub ids: Vec<String>,
     pub name: String,
     pub kind: Kind,
     pub charge: Charge,
@@ -70,14 +72,18 @@ pub fn merge(found: Vec<Device>) -> Vec<Device> {
         match out.iter_mut().find(|o| o.name.eq_ignore_ascii_case(&d.name) && o.kind == d.kind) {
             // Two pads of the same make are two pads.
             Some(o) if o.charge.rough != d.charge.rough || o.kind != Kind::Pad => {
+                let mut ids = std::mem::take(&mut o.ids);
+                ids.extend(d.ids.iter().filter(|i| !ids.contains(i)).cloned().collect::<Vec<_>>());
+                ids.sort();
                 if o.charge.rough || d.charge.charging && !d.charge.rough {
                     *o = d;
                 }
+                o.ids = ids;
             }
             _ => out.push(d),
         }
     }
-    out.sort_by_key(|d| (d.kind, d.name.to_lowercase()));
+    out.sort_by_key(|d| (d.kind, d.name.to_lowercase(), d.ids.clone()));
     out
 }
 
@@ -103,38 +109,64 @@ pub struct Warner {
     low: HashSet<String>,
     filling: HashSet<String>,
     /// Who was there the last time; nobody has looked yet when it is none.
-    here: Option<HashSet<String>>,
+    here: Option<Vec<Device>>,
+    waiting: bool,
 }
 impl Warner {
     /// How far above the limit a battery has to climb before it can run low again.
     const CLIMB: u8 = 10;
 
+    /// A low battery has not been mentioned yet: ask again with the same list once it can be heard.
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
     /// The most urgent first. Without `aloud` nobody would see it: a low battery then waits, the rest is no news later.
+    /// Only one low battery comes at a time, so that each gets its turn to be heard.
     pub fn news<'a>(&mut self, all: &'a [Device], want: Wanted, aloud: bool) -> Vec<(News, &'a Device)> {
+        let among = |set: &HashSet<String>, d: &Device| d.ids.iter().any(|i| set.contains(i));
         let mut out = vec![];
+        let mut unsaid = vec![];
         for d in all {
             let c = &d.charge;
             if c.charging || c.level >= want.low.saturating_add(Self::CLIMB) {
-                self.low.remove(&d.name);
+                d.ids.iter().for_each(|i| _ = self.low.remove(i));
             }
-            let low = c.level <= want.low && want.low > 0 && !c.charging && aloud && self.low.insert(d.name.clone());
-            let full = c.level == 100 && self.filling.remove(&d.name);
+            if c.level <= want.low && want.low > 0 && !c.charging {
+                if among(&self.low, d) {
+                    // Also under the other ways it is found, so that it stays said when one of them goes.
+                    self.low.extend(d.ids.iter().cloned());
+                } else {
+                    unsaid.push(d);
+                }
+            }
+            let full = c.level == 100 && among(&self.filling, d);
             match c.level {
-                0..=99 if c.charging => _ = self.filling.insert(d.name.clone()),
-                0..=99 => _ = self.filling.remove(&d.name),
-                _ => {}
+                0..=99 if c.charging => self.filling.extend(d.ids.iter().cloned()),
+                _ => d.ids.iter().for_each(|i| _ = self.filling.remove(i)),
             }
-            // Mice and keyboards wake up all day long; these two are switched on by somebody.
-            let here = matches!(d.kind, Kind::Pad | Kind::Headphones) && self.here.as_ref().is_some_and(|h| !h.contains(&d.name));
+            // Mice and keyboards wake up all day long; these two are switched on by somebody. One that only
+            // came another way, by cable now and not over the air, leaves as many of that name as before.
+            let here = matches!(d.kind, Kind::Pad | Kind::Headphones)
+                && self.here.as_ref().is_some_and(|h| {
+                    let named = |l: &[Device]| l.iter().filter(|o| o.name == d.name).count();
+                    !h.iter().any(|o| o.ids.iter().any(|i| d.ids.contains(i))) && named(h) < named(all)
+                });
             let news = match () {
-                _ if low => News::Low,
                 _ if full && want.full && aloud => News::Full,
                 _ if here && want.here && aloud => News::Here,
                 _ => continue,
             };
             out.push((news, d));
         }
-        self.here = Some(all.iter().map(|d| d.name.clone()).collect());
+        self.here = Some(all.to_vec());
+        unsaid.sort_by_key(|d| d.charge.level);
+        if let Some(d) = unsaid.first().filter(|_| aloud) {
+            self.low.extend(d.ids.iter().cloned());
+            out.retain(|(_, o)| !std::ptr::eq(*o, *d));
+            out.push((News::Low, *d));
+        }
+        self.waiting = unsaid.len() > usize::from(aloud);
         out.sort_by_key(|(n, d)| (*n, d.charge.level));
         out
     }
@@ -212,7 +244,7 @@ mod tests {
     use super::*;
 
     fn device(name: &str, kind: Kind, level: u8) -> Device {
-        Device { name: name.into(), kind, charge: Charge { level, rough: false, charging: false } }
+        Device { ids: vec![name.into()], name: name.into(), kind, charge: Charge { level, rough: false, charging: false } }
     }
 
     const ALL: Wanted = Wanted { low: 20, full: true, here: true };
@@ -250,6 +282,61 @@ mod tests {
         let d = [device("Pad", Kind::Pad, 9)];
         assert!(w.news(&d, ALL, false).is_empty());
         assert_eq!(w.news(&d, ALL, true), [(News::Low, &d[0])]);
+    }
+    #[test]
+    fn a_low_battery_is_asked_about_again_after_the_quiet() {
+        let mut w = Warner::default();
+        let d = [device("Pad", Kind::Pad, 18)];
+        assert!(w.news(&d, ALL, false).is_empty());
+        assert!(w.waiting(), "nothing else will bring the list again");
+        assert_eq!(w.news(&d, ALL, true), [(News::Low, &d[0])]);
+        assert!(!w.waiting());
+        assert!(w.news(&d, ALL, true).is_empty(), "once only");
+        // One that was charged or went away meanwhile is not waited for.
+        let mut w = Warner::default();
+        w.news(&d, ALL, false);
+        w.news(&[], ALL, false);
+        assert!(!w.waiting());
+    }
+    #[test]
+    fn two_of_the_same_name_are_two() {
+        let pad = |id: &str, level| Device { ids: vec![id.into()], ..device("Pad", Kind::Pad, level) };
+        let mut w = Warner::default();
+        let mut d = [pad("one", 20), pad("two", 60)];
+        assert_eq!(w.news(&d, ALL, true), [(News::Low, &d[0])]);
+        for level in [19, 18, 17] {
+            d[0].charge.level = level;
+            assert!(w.news(&d, ALL, true).is_empty(), "the full one has nothing to do with it");
+        }
+        // The second one of a name is greeted like any other.
+        let mut w = Warner::default();
+        w.news(&d[..1], ALL, true);
+        assert_eq!(w.news(&d, ALL, true), [(News::Here, &d[1])]);
+    }
+    #[test]
+    fn several_low_at_once_each_get_their_turn() {
+        let mut w = Warner::default();
+        let d = [device("Mouse", Kind::Mouse, 15), device("Pad", Kind::Pad, 9), device("Keyboard", Kind::Keyboard, 20)];
+        for n in [1, 0, 2] {
+            assert_eq!(w.news(&d, ALL, true), [(News::Low, &d[n])]);
+            assert_eq!(w.waiting(), n != 2);
+        }
+        assert!(w.news(&d, ALL, true).is_empty());
+    }
+    #[test]
+    fn stays_said_whichever_way_it_is_found() {
+        let way = |id: &str| Device { ids: vec![id.into()], ..device("G502", Kind::Mouse, 15) };
+        let mut w = Warner::default();
+        assert_eq!(w.news(&[way("air")], ALL, true).len(), 1);
+        let both = merge(vec![way("cable"), way("air")]);
+        assert_eq!(both[0].ids, ["air", "cable"]);
+        assert!(w.news(&both, ALL, true).is_empty());
+        assert!(w.news(&[way("cable")], ALL, true).is_empty());
+        // A pad that moves to its cable has not just been switched on.
+        let pad = |id: &str| Device { ids: vec![id.into()], ..device("Pad", Kind::Pad, 80) };
+        w.news(&[pad("air")], ALL, true);
+        w.news(&[pad("air")], ALL, true);
+        assert!(w.news(&[pad("cable")], ALL, true).is_empty());
     }
     #[test]
     fn greets_what_was_switched_on() {
