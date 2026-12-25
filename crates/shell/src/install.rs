@@ -269,10 +269,10 @@ pub fn claude_line() {
     }
     let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
     let ai = smooth_core::config::Config::load(&crate::app::file("config.toml")).ai;
-    let left = if ai.count == smooth_core::config::Count::Left { " left" } else { "" };
+    let what = if ai.count == smooth_core::config::Count::Left { "left" } else { "used" };
     let mut out = v.pointer("/model/display_name").and_then(|m| m.as_str()).unwrap_or("Claude").to_string();
     for w in plan.iter().flat_map(|p| &p.windows) {
-        out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
+        out += &format!(" · {} {:.0}% {what}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
 }

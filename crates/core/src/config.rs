@@ -2,6 +2,7 @@
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::folders::{self, Folder};
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -396,6 +397,16 @@ impl Ai {
             Count::Used => used,
         }
     }
+    /// The same in words, for a limit of which `used` per cent are gone: "62% used" or "38% left".
+    /// A number on its own could be read either way.
+    pub fn says(&self, used: f32) -> String {
+        let n = (self.shown(used / 100.0).clamp(0.0, 1.0) * 100.0).round() as u32;
+        let words = match self.count {
+            Count::Left => tr("{} left"),
+            Count::Used => tr("{} used"),
+        };
+        words.replace("{}", &format!("{n}%"))
+    }
 }
 impl Config {
     /// An island of the shelf takes the place of its tab, so that it is never in two places.
@@ -568,6 +579,12 @@ mod tests {
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;
         assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+    }
+    #[test]
+    fn a_share_says_what_it_is() {
+        let ai = |count| Ai { count, ..Ai::default() };
+        assert_eq!((ai(Count::Used).says(62.0), ai(Count::Left).says(62.0)), ("62% used".into(), "38% left".into()));
+        assert_eq!((ai(Count::Used).says(130.0), ai(Count::Left).says(130.0)), ("100% used".into(), "0% left".into()));
     }
     #[test]
     fn a_broken_file_is_kept() {
