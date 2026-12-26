@@ -97,6 +97,11 @@ impl App {
         let gone = self.st.stash.push(k, util::now(), p);
         self.forget_pictures(gone);
     }
+    /// Put down on the pill by hand.
+    pub fn shelve(&mut self, k: StashKind) {
+        self.st.stash.shelve(k, util::now());
+        self.forget_pictures(vec![]);
+    }
     /// The list has changed, and these pictures are no longer in it.
     pub fn forget_pictures(&mut self, gone: Vec<String>) {
         let ours = file("stash");
@@ -245,7 +250,7 @@ impl App {
         }
     }
     pub fn copy_item(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        let Some(k) = self.st.stash.load(id).map(|i| i.kind) else { return };
         if self.put(&k) {
             self.keep(k);
             self.close(true);
@@ -384,7 +389,7 @@ impl App {
     // Dragging it into another program.
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
+        let Some(item) = self.st.stash.load(id) else { return };
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),

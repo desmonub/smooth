@@ -2,8 +2,8 @@
 use crate::color::Color;
 use crate::devices::{Device, Kind};
 use crate::feeds::Town;
-use crate::i18n::tr;
 use crate::folders::{self, Folder};
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -60,6 +60,10 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(
+    /// How much of what is on it the shelf shows: small icons, or previews on a panel and an island with more room.
+    ShelfSize { Small, Large }
+);
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 choice!(
     /// What the island of batteries shows for each device: a ring, or also what is left beside it.
@@ -113,6 +117,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     Batteries,
+    Shelf,
 }
 
 impl Island {
@@ -130,6 +135,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::Batteries,
+        Island::Shelf,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -265,6 +271,8 @@ pub struct Home {
     pub media: bool,
     pub timer: bool,
     pub stash: bool,
+    pub shelf: bool,
+    pub shelf_size: ShelfSize,
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
@@ -315,6 +323,16 @@ pub struct Alerts {
     /// Also when a controller or headphones are switched on, and when something is fully charged.
     pub battery_on: bool,
     pub battery_full: bool,
+}
+
+/// Where the shelf is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    Off,
+    /// A tab in what the pill opens.
+    Pill,
+    /// An island of its own.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -410,7 +428,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, shelf: true, shelf_size: ShelfSize::Small, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for Rows {
@@ -533,6 +551,25 @@ impl Ai {
     }
 }
 impl Config {
+    /// An island of the shelf takes the place of its tab, so that it is never in two places.
+    pub fn shelf(&self) -> Shelf {
+        match self.home.shelf {
+            _ if self.bar.order.contains(&Island::Shelf) => Shelf::Bar,
+            true => Shelf::Pill,
+            false => Shelf::Off,
+        }
+    }
+    pub fn large_shelf(&self) -> bool {
+        self.home.shelf_size == ShelfSize::Large
+    }
+    pub fn put_shelf(&mut self, to: Shelf) {
+        self.home.shelf = to != Shelf::Off;
+        if to != Shelf::Bar {
+            self.bar.order.retain(|i| *i != Island::Shelf);
+        } else if self.shelf() != Shelf::Bar {
+            self.bar.order.push(Island::Shelf);
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -713,6 +750,28 @@ mod tests {
         assert_eq!(rows("[rows]\nfolder = \"yes\"\nmore = true\n"), Rows { folder: false, more: true, remove: true });
         let c = Config { rows: Rows { folder: true, more: true, remove: false }, ..Config::default() };
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn the_shelf_is_in_one_place() {
+        let mut c = Config::default();
+        assert_eq!(c.shelf(), Shelf::Pill);
+        for to in [Shelf::Bar, Shelf::Bar, Shelf::Pill, Shelf::Bar, Shelf::Off, Shelf::Pill] {
+            c.put_shelf(to);
+            assert_eq!(c.shelf(), to);
+            assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Shelf).count(), (to == Shelf::Bar) as usize);
+        }
+        // Its island switched off by hand, it is back in the pill.
+        c.put_shelf(Shelf::Bar);
+        c.bar.order.pop();
+        assert_eq!(c.shelf(), Shelf::Pill);
+    }
+    #[test]
+    fn the_shelf_is_small_until_told_otherwise() {
+        let large = |s: &str| Config::parse(s).large_shelf();
+        // A file from before there was a choice, one with a large shelf, one with a slip in it.
+        assert_eq!([large("[home]\nshelf = true\n"), large("[home]\nshelf_size = \"large\"\n"), large("[home]\nshelf_size = \"huge\"\n")], [false, true, false]);
+        let c = Config::parse("[home]\nshelf_size = \"huge\"\ntodo = false\n");
+        assert!(!c.home.todo && c.home.shelf);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

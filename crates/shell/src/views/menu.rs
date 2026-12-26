@@ -154,12 +154,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
-            let mut v = vec![
-                i(g::PASTE, tr("Paste"), Act::Paste(*id)),
-                i(g::COPY, tr("Copy"), Act::StashCopy(*id)),
-                i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)),
-                None,
-            ];
+            let mut v = vec![i(g::PASTE, tr("Paste"), Act::Paste(*id)), i(g::COPY, tr("Copy"), Act::StashCopy(*id))];
+            // What is on the shelf stays anyway.
+            if !x.shelf {
+                v.push(i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)));
+            }
+            v.push(None);
             match &x.kind {
                 StashKind::Files(f) => {
                     if let Some(f) = f.first() {
@@ -176,7 +176,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if v.last().is_some_and(|l| l.is_some()) {
                 v.push(None);
             }
-            v.push(bad(g::DELETE, tr("Delete"), Act::StashDelete(*id)));
+            v.push(if x.shelf { i(g::CLOSE, tr("Take off the shelf"), Act::StashDelete(*id)) } else { bad(g::DELETE, tr("Delete"), Act::StashDelete(*id)) });
             v
         }
     }
@@ -242,11 +242,6 @@ mod tests {
         st.cfg.search.all_apps = false;
         assert!(!has(&st, "New folder"));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
     #[test]
     fn only_what_is_on_the_list_can_be_taken_off_it() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };

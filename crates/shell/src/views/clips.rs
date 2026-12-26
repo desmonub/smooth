@@ -235,6 +235,39 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
 }
 
+/// What is in it, as far as a tile can show that: a picture, the first page, a few words. A file that
+/// is gone, or not here yet, has a sign in the same place.
+pub fn preview(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
+    let c = ui.c;
+    if !ui.p.sees(r) {
+        return;
+    }
+    let large = r.h > 40.0;
+    match &i.kind {
+        StashKind::Files(f) if i.face().is_none() => {
+            let path = f.first().map_or("", String::as_str);
+            let b = ui.st.icon(&format!("preview:{path}"));
+            if large || b.is_none() {
+                ui.p.fill(r, radius, if large { c.well } else { c.track });
+            }
+            match b {
+                // Icons are square, pages and films are not.
+                Some(b) if large && b.w == b.h => ui.p.image_fit(&b, r.center(60.0, 60.0), 1.0),
+                Some(b) => ui.p.image_fit(&b, if large { r.inset(8.0, 8.0) } else { r }, 1.0),
+                None => ui.p.icon(g::FILE, r, (r.h * 0.5).min(28.0), c.dim),
+            }
+        }
+        StashKind::Text(t) if large && i.link().is_none() && i.color().is_none() => {
+            ui.p.fill(r, radius, c.well);
+            let mut a = r.inset(11.0, 9.0);
+            a.cut_right(14.0);
+            let t: String = t.trim().chars().take(300).collect();
+            ui.p.text(&t, a, TextStyle { size: 11.5, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+        }
+        _ => tile(ui, i, r, radius),
+    }
+}
+
 /// A closer look at what is selected, and all that can be done with it.
 fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     let (st, c) = (ui.st, ui.c);

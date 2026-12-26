@@ -36,6 +36,19 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::Batteries => (330.0, (PAD * 2.0 + 34.0 + st.devices.len().max(2) as f32 * DEVICE + 40.0).min(max)),
+            Island::Shelf if st.cfg.large_shelf() => {
+                let w = super::home::LARGE_W.min(ctx.w - 24.0);
+                (w, (PAD * 2.0 + 30.0 + super::home::large_height(st, w - 2.0 * PAD)).min(max).min(600.0))
+            }
+            Island::Shelf => (
+                440.0,
+                PAD * 2.0
+                    + 30.0
+                    + match super::home::shelf_height(st) {
+                        0.0 => 150.0,
+                        h => (h + 6.0).min(400.0),
+                    },
+            ),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -143,6 +156,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 return ui.empty(a, g::HEADPHONES, tr("Nothing connected"), tr("Switch on a controller or headphones"));
             }
             ui.out.body = Some((a, st.devices.len() as f32 * DEVICE));
+        }
+        Island::Shelf => {
+            let n = if st.cfg.large_shelf() && st.stash.shelf().next().is_some() { things(st) } else { String::new() };
+            title(ui, &mut a, tr("Shelf"), &n);
+            super::home::shelf(ui, a);
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
@@ -574,6 +592,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     if *w == What::Widget(Island::Batteries) {
         st.devices.iter().for_each(|d| device(ui, a.cut_top(DEVICE).inset(0.0, 4.0), d));
         return;
+    }
+    if *w == What::Widget(Island::Shelf) {
+        return super::home::shelf_body(ui);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

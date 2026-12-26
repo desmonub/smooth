@@ -31,8 +31,9 @@ three speeds.
 notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
 
 - player with seeking, timer and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, by day and by kind, ready to be dragged out again into any
-  program;
+- stash: the last things you copied, by day and by kind, ready to be dragged out again into any program;
+- shelf: files and texts you dropped on the pill. They stay there until you take them off. It can also be an island of its own,
+  and be made large, with a preview of each file;
 - notifications: one card for each app, which opens to everything it has sent;
 - to-do list and calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
 
