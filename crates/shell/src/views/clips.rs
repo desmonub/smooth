@@ -76,11 +76,12 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
-fn sort_name(s: Sort) -> &'static str {
+pub fn sort_name(s: Sort) -> &'static str {
     match s {
         Sort::All => tr("All"),
         Sort::Pictures => tr("Pictures"),
         Sort::Texts => tr("Texts"),
+        Sort::Links => tr("Links"),
         Sort::Files => tr("Files"),
     }
 }

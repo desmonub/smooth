@@ -126,11 +126,24 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
+## Notifications
+
+The list in Home is put in order by `toast::group`: one group for each sender, whoever wrote last on top, and in a group those with
+the same title are a stack. The state only knows which of them are open (`State::unfolded`) and forgets it when Home opens again. If everything is from one
+program, its group is open from the start. `sender` finds the app behind a notification; one without an id goes by its name.
+
+A group is dismissed with a single request to the platform layer. One by one, those still waiting would come back for a moment with the next look.
+
+The list gets taller when there is more in it than fits, but only as far as the calendar stays on the screen. Its height is the same on all
+tabs and with every group open, because the panel stands on the bar: anything else would move the button that was just clicked.
+
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
+
+Home shows it by day, below what is kept (`Stash::parts`). It uses the same kinds (`Sort`) as the list under Win+V, and leads there for a search.
 
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
@@ -304,7 +317,8 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `notes-groups`, `notes-open`, `notes-stack`, `notes-one`, `stash`, `stash-texts`, `stash-empty`,
+  `start`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
