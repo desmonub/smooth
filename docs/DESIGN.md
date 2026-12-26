@@ -285,9 +285,9 @@ by itself, and Smooth never sees a token. It answers that command without the mo
 - If an answer ever reports a turn, a cost or a word from the model, Smooth does not ask again until it restarts, and the settings say so.
 
 It asks when the numbers are older than ten minutes, whoever they came from, and at most once in ten minutes, failures included. With only the bar on show,
-Claude Code must also have written to a conversation since the last time, so nothing runs while nobody uses it. Opening the panel is reason enough by itself,
-as the Claude app and the website use the same limits and Smooth does not see that. Nothing waits for the answer. After 30 seconds the program is ended with
-everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
+Claude Code must also have written to a conversation since the last time. The Claude app and the website use the same limits and Smooth does not see that. So
+opening the panel is reason enough by itself, and whoever wants to be told about limits has them looked up every half hour while the bar is on show.
+Nothing waits for the answer. After 30 seconds the program is ended with everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for

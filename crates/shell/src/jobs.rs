@@ -409,7 +409,7 @@ pub fn limits(link: &Link, cfg: &Ai, who: ask::Audience) {
         let seen = all.iter().find(|p| p.id == "claude").map(|p| p.seen);
         // Nobody waits for the answer.
         link.send(Msg::Limits(all, found));
-        if cfg.ask && ask::claude(seen, who) {
+        if cfg.ask && ask::claude(seen, who, cfg.warn) {
             let (all, found) = read_limits(&cfg);
             link.send(Msg::Limits(all, found));
         }
