@@ -487,6 +487,13 @@ pub enum Click {
     Middle,
 }
 
+/// Where our taskbar window has to be for an icon that was clicked, as left, top, width and height. Nobody sees it, but some programs
+/// measure it and open their menu above it, against its right end. Logitech G HUB does so only if it starts at 0, the edge of the
+/// main screen, whichever screen the icon is on.
+fn beside([_, top, right, bottom]: [i32; 4]) -> Option<[i32; 4]> {
+    (top > 0 && right > 0 && bottom > top).then_some([0, top, right, bottom - top])
+}
+
 /// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon is, as left,
 /// top, right and bottom, for those that ask.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: [i32; 4]) {
@@ -494,6 +501,11 @@ pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: [i32; 4]) {
     unsafe {
         if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
             return;
+        }
+        let bar = WINDOW.load(Relaxed);
+        if let Some([x, y, w, h]) = beside(place).filter(|_| bar != 0) {
+            // Whoever clicks does not wait for the window, which may be waiting for Explorer.
+            let _ = SetWindowPos(hwnd(bar), None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid));
@@ -607,6 +619,13 @@ mod tests {
         assert_eq!(answer(&ask(1, 0, 0, 5), &Place { guid: 5, ..place }), pair(-30, 1400), "by its name");
         assert_eq!(question(&[1; 40]), None);
         assert_eq!(question(&ask_bytes()[..30]), None);
+    }
+    #[test]
+    fn the_taskbar_ends_at_the_icon() {
+        assert_eq!(beside([1992, 1389, 2020, 1429]), Some([0, 1389, 2020, 40]));
+        assert_eq!(beside([4232, 1392, 4260, 1432]), Some([0, 1392, 4260, 40]), "on the screen to the right");
+        assert_eq!(beside([-60, 1392, -32, 1432]), None, "it cannot end before it starts");
+        assert_eq!(beside([1992, 0, 2020, 40]), None, "nothing fits above it");
     }
     fn ask_bytes() -> Vec<u8> {
         0x3475_3423u32.to_le_bytes().into_iter().chain([0; 36]).collect()
