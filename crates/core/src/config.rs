@@ -2,6 +2,7 @@
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::i18n::tr;
+use crate::folders::{self, Folder};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -243,6 +244,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Folders in that list, in this order.
+    pub folders: Vec<Folder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -361,7 +364,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, folders: vec![] }
     }
 }
 impl Default for Alerts {
@@ -452,6 +455,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        folders::tidy(&mut self.search.folders);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
@@ -488,6 +492,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        c.search.folders = vec![Folder { name: "Games".into(), apps: vec!["steam://rungameid/1".into(), r"{7C5A}\go.exe".into()] }];
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
@@ -522,6 +527,16 @@ mod tests {
     #[test]
     fn no_program_is_asked_unless_somebody_wants_it() {
         assert!(!Config::parse("[ai]\ncodex = false\n").ai.ask && Config::parse("[ai]\nask = true\n").ai.ask);
+    }
+    #[test]
+    fn folders_are_optional() {
+        let c = Config::parse("[search]\nrecent = false\n");
+        assert!(!c.search.recent && c.search.all_apps && c.search.folders.is_empty());
+        let c = Config::parse("[search]\nrecent = false\n[[search.folders]]\nname = \"Games\"\napps = [\"go\"]\n[[search.folders]]\nname = \"Empty\"\n");
+        assert_eq!((c.search.recent, c.search.folders), (false, vec![Folder { name: "Games".into(), apps: vec!["go".into()] }]));
+        // Anything else there costs only the folders.
+        let c = Config::parse("[search]\nrecent = false\nfolders = 3\n");
+        assert!(!c.search.recent && c.search.folders.is_empty());
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
