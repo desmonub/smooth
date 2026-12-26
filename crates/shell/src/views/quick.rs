@@ -500,7 +500,12 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
         r.cut_left(12.0);
         let mut top = r.cut_top(24.0);
-        ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
+        let level = top.cut_right(64.0);
+        if s.muted {
+            ui.right(tr("Muted"), level, 11.5, 400, c.dim);
+        } else if st.cfg.look.numbers {
+            ui.right(&percent(s.volume), level, 11.5, 400, c.dim);
+        }
         ui.text(&name, top, 12.5, 600, c.text);
         let line = r.cut_top(18.0);
         let v = if s.muted { 0.0 } else { s.volume };
