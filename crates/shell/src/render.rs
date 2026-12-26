@@ -6,7 +6,7 @@ use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, BatteryShow, Config, Island};
+use smooth_core::config::{Agents, BatteryShow, Config, Island, Rows};
 use smooth_core::date::Date;
 use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
@@ -122,6 +122,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             st.cfg.feeds.clipboard = name != "stash-off";
             What::Home
+        }
+        // The same with every button there is at the end of a row.
+        "stash-buttons" | "start-buttons" => {
+            st.cfg.rows = Rows { folder: true, more: true, remove: true };
+            return pick(st, name.trim_end_matches("-buttons"));
         }
         "start" => What::Start,
         "start-folders" | "start-folder" | "start-folder-name" | "menu-folder" | "menu-to-folder" | "menu-in-folder" => {
@@ -784,6 +789,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.recent.insert(1, ("Photo from the harbour, the evening before the boats left.jpg".into(), r"C:\Windows\Web\Screen\img105.jpg".into()));
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st

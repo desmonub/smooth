@@ -401,7 +401,12 @@ fn stashed(ui: &mut Ui, i: &StashItem, mut r: Rect) {
     r.cut_left(6.0);
     super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
     r.cut_left(10.0);
-    ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+    let file = match &i.kind {
+        StashKind::Files(f) => f.first(),
+        StashKind::Image(p) => Some(p),
+        _ => None,
+    };
+    ui.row_buttons(&mut r, file.map(|f| f.as_str()), Menu::Stash(i.id), (tr("Delete"), Act::StashDelete(i.id)));
     if i.pinned {
         ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
     }

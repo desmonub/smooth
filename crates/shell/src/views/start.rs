@@ -183,6 +183,8 @@ pub fn body(ui: &mut Ui) {
                 r.cut_left(8.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
                 r.cut_left(10.0);
+                r.cut_right(4.0);
+                ui.row_buttons(&mut r, Some(path), Menu::File(path.clone()), (tr("Remove from the list"), Act::Unlist(path.clone())));
                 ui.text(name, r, 12.5, 400, c.text);
             }
         }

@@ -269,9 +269,22 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
-pub fn recent(link: &Link) {
+/// The files used last, without this one if it is to be taken off the list.
+pub fn recent(link: &Link, without: Option<String>) {
+    static GONE: Mutex<Vec<String>> = Mutex::new(vec![]);
+    static TURN: Mutex<()> = Mutex::new(());
+    GONE.lock().unwrap().extend(without);
     let link = link.clone();
-    thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+    thread("recent", move || {
+        let _turn = TURN.lock().unwrap();
+        let gone = std::mem::take(&mut *GONE.lock().unwrap());
+        os::apps::forget_recent(&gone);
+        let v = os::apps::recent(6);
+        // Another one was taken off meanwhile and may still be in this list. Whoever does that lists them again.
+        if GONE.lock().unwrap().is_empty() {
+            link.send(Msg::Recent(v));
+        }
+    });
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
