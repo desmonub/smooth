@@ -33,7 +33,8 @@ Each monitor has a pair of windows covering all of it:
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
 One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
+resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
 
@@ -125,6 +126,17 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
+## Notifications
+
+The list in Home is put in order by `toast::group`: one group for each sender, whoever wrote last on top, and in a group those with
+the same title are a stack. The state only knows which of them are open (`State::unfolded`) and forgets it when Home opens again. If everything is from one
+program, its group is open from the start. `sender` finds the app behind a notification; one without an id goes by its name.
+
+A group is dismissed with a single request to the platform layer. One by one, those still waiting would come back for a moment with the next look.
+
+The list gets taller when there is more in it than fits, but only as far as the calendar stays on the screen. Its height is the same on all
+tabs and with every group open, because the panel stands on the bar: anything else would move the button that was just clicked.
+
 ## Batteries
 
 `platform/devices.rs` asks four places: Bluetooth, the Xbox driver (which only knows four steps), the reports PlayStation pads send
@@ -143,17 +155,6 @@ from Windows, and is then left out of what XInput lists.
 A DualSense says nothing about its battery over Bluetooth until a program like Steam switches it to its long reports. Smooth leaves
 that switch alone, because older games cannot read those.
 
-## Notifications
-
-The list in Home is put in order by `toast::group`: one group for each sender, whoever wrote last on top, and in a group those with
-the same title are a stack. The state only knows which of them are open (`State::unfolded`) and forgets it when Home opens again. If everything is from one
-program, its group is open from the start. `sender` finds the app behind a notification; one without an id goes by its name.
-
-A group is dismissed with a single request to the platform layer. One by one, those still waiting would come back for a moment with the next look.
-
-The list gets taller when there is more in it than fits, but only as far as the calendar stays on the screen. Its height is the same on all
-tabs and with every group open, because the panel stands on the bar: anything else would move the button that was just clicked.
-
 ## What was copied
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
@@ -162,8 +163,9 @@ picture, so the same one is never there twice. There is room for 60 pictures and
 
 Home shows it by day, below what is kept (`Stash::parts`). It uses the same kinds (`Sort`) as the list under Win+V, and leads there for a search.
 
-The shelf is part of the same list. It is a tab in what the pill opens, or an island of its own, never both (`Config::shelf`). What was dropped on it is marked (`StashItem::shelf`), so it is opened, copied and dragged by
-the same code, but it does not grow old and is not swept away with the rest. A file on it is only a path: the file stays where it is.
+The shelf is part of the same list. It is a tab in what the pill opens, or an island of its own, never both (`Config::shelf`). What was dropped
+on it is marked (`StashItem::shelf`), so it is opened, copied and dragged by the same code, but it does not grow old and is not swept away with
+the rest. A file on it is only a path: the file stays where it is.
 
 A large shelf (`shelf_size = "large"` under `[home]`) shows previews, on the panel and of the three newest things on the bar. They are loaded like icons,
 and only for what is in sight. On the bar it takes nothing from the others: `layout::islands` gives it the widest of its forms (`bar::shelf_widths`)
@@ -259,19 +261,33 @@ After a start every program is asked to send its icon again (`TaskbarCreated`). 
 restarting Smooth would lose them. `tray.json` keeps what was sent, and after six seconds the icons of those that are still running but have
 never answered are put back (`core/tray_memory.rs`). A program that is known to answer, or that took its icon away and went on running, is not spoken for.
 
-Quick settings always has them. They can also be an island (`Config::tray`): only an arrow that opens them, or the icons themselves, with the
-arrow for those that do not fit. The island is as small as the arrow until everything else on the bar has its place, and takes what is left over, so no
+Quick settings always has them. They can also be an island (`Config::tray`): an arrow that opens them, beside those that are
+pinned (`Bar::tray_pins`), or all of the icons, with the arrow for those that do not fit. The island is as small as the arrow until everything else on the bar has its place, and takes what is left over, so no
 island and no app gives way to an icon. Icons that come or go are collected for 0.4 seconds first, because each one moves the whole bar.
 
 A program needs the keyboard to show the menu of its icon. A panel has it and hands it on; the bar has to take it first, and gives it back to
-the window it came from.
+the window it came from. Until that menu is gone the bar stays below it. A left click may open a menu too, so it counts the same way, but takes no keyboard.
 
 ## Limits and faces
 
-Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
+Plan limits are read, not asked for, with one exception further down. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used. Wherever there is room for words, a percentage says which of the two it is.
+
+The exception is Claude Code, once it is switched on. Its status line only exists in a terminal, so whoever uses it in VS Code would never see a number.
+`shell/ask.rs` starts the newest one on this computer with `-p /usage`, reads percentages and times from what it prints, and that is all: Claude Code signs in
+by itself, and Smooth never sees a token. It answers that command without the model, so it costs nothing. Three things keep it that way:
+
+- The arguments go to the program as they are, never through a shell. A `/usage` that arrives as something else would be a question to the model.
+- One of them is `--safe-mode`. Versions too old to have it refuse to start before anything is sent, and Smooth does not start them in the first place:
+  the version is in the file of the program.
+- If an answer ever reports a turn, a cost or a word from the model, Smooth does not ask again until it restarts, and the settings say so.
+
+It asks when the numbers are older than ten minutes, whoever they came from, and at most once in ten minutes, failures included. With only the bar on show,
+Claude Code must also have written to a conversation since the last time, so nothing runs while nobody uses it. Opening the panel is reason enough by itself,
+as the Claude app and the website use the same limits and Smooth does not see that. Nothing waits for the answer. After 30 seconds the program is ended with
+everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
@@ -281,6 +297,9 @@ understand is the same as none.
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.
+
+The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
+comes forward instead. A message never puts a window away, as a click on the icon does.
 
 ## Uninstalling
 
@@ -338,7 +357,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [scroll=200] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`, `shelf`, `shelf-large-bar`,
   `month`, `notes`, `notes-groups`, `notes-open`, `notes-stack`, `notes-one`, `stash`, `stash-buttons`, `stash-texts`, `stash-empty`,
-  `start`, `start-buttons`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `tray`, `tray-arrow`, `tray-more`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `start`, `start-buttons`, `start-folders`, `start-folder`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `tray`, `tray-arrow`, `tray-more`, `tray-pinned`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

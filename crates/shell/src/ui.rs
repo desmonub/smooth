@@ -38,8 +38,8 @@ pub mod g {
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
-    pub const UP: char = '\u{E70E}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -77,9 +77,9 @@ pub mod g {
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
     pub const TODO: char = '\u{E9D5}';
-    pub const SHELF: char = '\u{E7B8}';
     pub const MOUSE: char = '\u{E962}';
     pub const PAD: char = '\u{E7FC}';
+    pub const SHELF: char = '\u{E7B8}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';

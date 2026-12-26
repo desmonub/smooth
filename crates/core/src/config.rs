@@ -20,6 +20,11 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
+    /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
+    AppsOn { Everywhere, MainAndOwn, Own }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -42,6 +47,10 @@ choice!(
 choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
+);
+choice!(
+    /// What the disk island tells: the space that is left, or how busy the drive is.
+    DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
@@ -106,9 +115,9 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Tray,
     Batteries,
     Shelf,
-    Tray,
 }
 
 impl Island {
@@ -124,9 +133,9 @@ impl Island {
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
+        Island::Tray,
         Island::Batteries,
         Island::Shelf,
-        Island::Tray,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -215,18 +224,49 @@ pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
     pub all_screens: bool,
+    /// Only with a bar on every screen.
+    pub apps_on: AppsOn,
+    /// Open panels beside the bar without moving its islands.
+    pub floating_panels: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
+    /// App icon size in device-independent pixels.
+    pub icon_size: f32,
     pub magnify: bool,
+    pub middle_click_closes: bool,
     pub labels: bool,
+    pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
-    /// The island of background icons is only an arrow that opens them.
-    pub tray_arrow: bool,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    /// Persistent notification icon identities, in the order they were pinned.
+    pub tray_pins: Vec<String>,
+    /// The island of background icons is an arrow that opens them, beside those that are pinned.
+    pub tray_arrow: bool,
+}
+
+impl Bar {
+    pub fn toggle_tray_pin(&mut self, key: &str) {
+        if self.tray_pins.iter().any(|k| k == key) {
+            self.tray_pins.retain(|k| k != key);
+        } else {
+            self.tray_pins.push(key.to_owned());
+            if !self.order.contains(&Island::Tray) {
+                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+                self.order.insert(at, Island::Tray);
+                // Only this one was asked for, not all of them.
+                self.tray_arrow = true;
+            }
+        }
+    }
+}
+
+impl Bar {
+    pub const ICON_SIZE_MIN: f32 = 16.0;
+    pub const ICON_SIZE_MAX: f32 = 32.0;
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -303,7 +343,7 @@ pub enum Shelf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tray {
     Quick,
-    /// An island that is only an arrow, and opens them.
+    /// An island with an arrow that opens them, and those that are pinned.
     Arrow,
     /// An island with the icons on it, as many as there is room for.
     Bar,
@@ -330,6 +370,8 @@ pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
     pub codex: bool,
+    /// Ask the Claude Code on this computer. Off, because that starts another program.
+    pub ask: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
@@ -381,15 +423,21 @@ impl Default for Bar {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
+            apps_on: AppsOn::Everywhere,
+            floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
+            icon_size: 26.0,
             magnify: true,
+            middle_click_closes: false,
             labels: true,
+            disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
-            tray_arrow: false,
             icons: BTreeMap::new(),
             start_pins: None,
+            tray_pins: vec![],
+            tray_arrow: false,
         }
     }
 }
@@ -431,7 +479,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, codex: true, ask: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Default for Batteries {
@@ -597,6 +645,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -622,13 +671,43 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
+        let mut c = Config::parse("[bar]\nmagnify = false");
+        assert!(!c.bar.middle_click_closes);
+        c.bar.middle_click_closes = true;
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert!(saved.bar.middle_click_closes);
+        assert!(!saved.bar.magnify);
+    }
+
+    #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         c.search.folders = vec![Folder { name: "Games".into(), apps: vec!["steam://rungameid/1".into(), r"{7C5A}\go.exe".into()] }];
+        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
+        c.bar.floating_panels = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
+        c.bar.toggle_tray_pin("app:chat:1");
+        c.bar.toggle_tray_pin("guid:2222");
+        assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        c.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(c.bar.tray_pins, ["guid:2222"]);
+        c.bar.order.rotate_left(1);
+        c.bar.toggle_tray_pin("guid:2222");
+        c.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(c.bar.order.last(), Some(&Island::Tray));
+        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
     fn one_bad_value_costs_one_value() {
@@ -638,62 +717,6 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
-    }
-    #[test]
-    fn folders_are_optional() {
-        let c = Config::parse("[search]\nrecent = false\n");
-        assert!(!c.search.recent && c.search.all_apps && c.search.folders.is_empty());
-        let c = Config::parse("[search]\nrecent = false\n[[search.folders]]\nname = \"Games\"\napps = [\"go\"]\n[[search.folders]]\nname = \"Empty\"\n");
-        assert_eq!((c.search.recent, c.search.folders), (false, vec![Folder { name: "Games".into(), apps: vec!["go".into()] }]));
-        // Anything else there costs only the folders.
-        let c = Config::parse("[search]\nrecent = false\nfolders = 3\n");
-        assert!(!c.search.recent && c.search.folders.is_empty());
-    }
-    #[test]
-    fn the_shelf_is_in_one_place() {
-        let mut c = Config::default();
-        assert_eq!(c.shelf(), Shelf::Pill);
-        for to in [Shelf::Bar, Shelf::Bar, Shelf::Pill, Shelf::Bar, Shelf::Off, Shelf::Pill] {
-            c.put_shelf(to);
-            assert_eq!(c.shelf(), to);
-            assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Shelf).count(), (to == Shelf::Bar) as usize);
-        }
-        // Its island switched off by hand, it is back in the pill.
-        c.put_shelf(Shelf::Bar);
-        c.bar.order.pop();
-        assert_eq!(c.shelf(), Shelf::Pill);
-    }
-    #[test]
-    fn background_icons_come_out_where_they_are_told_to() {
-        assert_eq!(Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"shelf\"]\n").tray(), Tray::Quick, "older settings change nothing");
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"tray\", \"pill\", \"apps\"]\n");
-        assert_eq!(c.tray(), Tray::Bar);
-        // It keeps its place when only the look of it changes, and starts at the end.
-        c.put_tray(Tray::Arrow);
-        assert_eq!((c.tray(), c.bar.order[1]), (Tray::Arrow, Island::Tray));
-        c.put_tray(Tray::Quick);
-        assert_eq!((c.tray(), c.bar.order.contains(&Island::Tray)), (Tray::Quick, false));
-        c.put_shelf(Shelf::Bar);
-        c.put_tray(Tray::Bar);
-        assert!(c.bar.order.ends_with(&[Island::Shelf, Island::Tray]));
-        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
-    }
-    #[test]
-    fn the_shelf_is_small_until_told_otherwise() {
-        let large = |s: &str| Config::parse(s).large_shelf();
-        // A file from before there was a choice, one with a large shelf, one with a slip in it.
-        assert_eq!([large("[home]\nshelf = true\n"), large("[home]\nshelf_size = \"large\"\n"), large("[home]\nshelf_size = \"huge\"\n")], [false, true, false]);
-        let c = Config::parse("[home]\nshelf_size = \"huge\"\ntodo = false\n");
-        assert!(!c.home.todo && c.home.shelf);
-    }
-    #[test]
-    fn rows_have_only_the_x_until_told_otherwise() {
-        let rows = |s: &str| Config::parse(s).rows;
-        // A file from before there was a choice, one with a slip in it, and one with everything the other way round.
-        assert_eq!(rows("[home]\nstash = true\n"), Rows { folder: false, more: false, remove: true });
-        assert_eq!(rows("[rows]\nfolder = \"yes\"\nmore = true\n"), Rows { folder: false, more: true, remove: true });
-        let c = Config { rows: Rows { folder: true, more: true, remove: false }, ..Config::default() };
-        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     fn device(id: &str, kind: Kind) -> Device {
         Device { ids: vec![id.into()], name: id.into(), kind, charge: crate::devices::Charge { level: 50, rough: false, charging: false } }
@@ -734,6 +757,70 @@ mod tests {
         assert_eq!((b.hidden.len(), b.wanted(&all).len(), b.is_hidden(&["air".into()])), (2, 1, true));
         b.hide(&both.ids, false);
         assert_eq!((b.hidden.len(), b.wanted(&all).len()), (0, 2));
+    }
+    #[test]
+    fn no_program_is_asked_unless_somebody_wants_it() {
+        assert!(!Config::parse("[ai]\ncodex = false\n").ai.ask && Config::parse("[ai]\nask = true\n").ai.ask);
+    }
+    #[test]
+    fn folders_are_optional() {
+        let c = Config::parse("[search]\nrecent = false\n");
+        assert!(!c.search.recent && c.search.all_apps && c.search.folders.is_empty());
+        let c = Config::parse("[search]\nrecent = false\n[[search.folders]]\nname = \"Games\"\napps = [\"go\"]\n[[search.folders]]\nname = \"Empty\"\n");
+        assert_eq!((c.search.recent, c.search.folders), (false, vec![Folder { name: "Games".into(), apps: vec!["go".into()] }]));
+        // Anything else there costs only the folders.
+        let c = Config::parse("[search]\nrecent = false\nfolders = 3\n");
+        assert!(!c.search.recent && c.search.folders.is_empty());
+    }
+    #[test]
+    fn rows_have_only_the_x_until_told_otherwise() {
+        let rows = |s: &str| Config::parse(s).rows;
+        // A file from before there was a choice, one with a slip in it, and one with everything the other way round.
+        assert_eq!(rows("[home]\nstash = true\n"), Rows { folder: false, more: false, remove: true });
+        assert_eq!(rows("[rows]\nfolder = \"yes\"\nmore = true\n"), Rows { folder: false, more: true, remove: true });
+        let c = Config { rows: Rows { folder: true, more: true, remove: false }, ..Config::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn the_shelf_is_in_one_place() {
+        let mut c = Config::default();
+        assert_eq!(c.shelf(), Shelf::Pill);
+        for to in [Shelf::Bar, Shelf::Bar, Shelf::Pill, Shelf::Bar, Shelf::Off, Shelf::Pill] {
+            c.put_shelf(to);
+            assert_eq!(c.shelf(), to);
+            assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Shelf).count(), (to == Shelf::Bar) as usize);
+        }
+        // Its island switched off by hand, it is back in the pill.
+        c.put_shelf(Shelf::Bar);
+        c.bar.order.pop();
+        assert_eq!(c.shelf(), Shelf::Pill);
+    }
+    #[test]
+    fn the_shelf_is_small_until_told_otherwise() {
+        let large = |s: &str| Config::parse(s).large_shelf();
+        // A file from before there was a choice, one with a large shelf, one with a slip in it.
+        assert_eq!([large("[home]\nshelf = true\n"), large("[home]\nshelf_size = \"large\"\n"), large("[home]\nshelf_size = \"huge\"\n")], [false, true, false]);
+        let c = Config::parse("[home]\nshelf_size = \"huge\"\ntodo = false\n");
+        assert!(!c.home.todo && c.home.shelf);
+    }
+    #[test]
+    fn background_icons_come_out_where_they_are_told_to() {
+        assert_eq!(Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"shelf\"]\n").tray(), Tray::Quick, "older settings change nothing");
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"tray\", \"pill\", \"apps\"]\n");
+        assert_eq!(c.tray(), Tray::Bar);
+        // It keeps its place when only the look of it changes, and starts at the end.
+        c.put_tray(Tray::Arrow);
+        assert_eq!((c.tray(), c.bar.order[1]), (Tray::Arrow, Island::Tray));
+        c.put_tray(Tray::Quick);
+        assert_eq!((c.tray(), c.bar.order.contains(&Island::Tray)), (Tray::Quick, false));
+        // One that is pinned does not bring all the others along.
+        c.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(c.tray(), Tray::Arrow);
+        c.put_tray(Tray::Quick);
+        c.put_shelf(Shelf::Bar);
+        c.put_tray(Tray::Bar);
+        assert!(c.bar.order.ends_with(&[Island::Shelf, Island::Tray]));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

@@ -7,8 +7,8 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.4, early.** It runs, and it is careful with your taskbar, but it has been used on very few computers so
-> far. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 ## What it does
 
@@ -18,6 +18,10 @@ and apps to reorder them. Icons grow under the pointer, windows show live previe
 window should go, a program that wants you turns amber. It appears on every screen, at the bottom or at the top, and
 always in the middle, whatever is on it. It can hide by itself, always or only while a window reaches it: touch the edge
 of the screen and it comes out from under the pointer, spreading to both sides.
+
+Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
+player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
+to hide these controls.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
@@ -72,13 +76,21 @@ and values for screen readers, and no movement when Windows is told to show no a
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
-| middle click on an app | new window |
+| middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon ends its program |
+| right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
 Each of these can be handed back to Windows in the settings.
 
-To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*.
+Turn on *Settings → Bar → Floating panels* to open Start, search, quick settings and other panels above the bar without moving its icons.
+If the bar is at the top, panels open below it. Turn the switch off to let the islands expand again.
+
+To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
+whether each shows all open apps or only those with a window on that screen.
+
+To keep a single notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
+You can also use *Settings → Bar → Pin icons*. Pinned icons appear together while their apps are running, beside an arrow that
+opens the others and those there is no room for. Drag the group to move it. With *Background icons* set to *On the bar* all of them are there anyway.
 
 ## Your taskbar always comes back
 
@@ -118,7 +130,7 @@ Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, Dece
 
 | | |
 |---|---|
-| Program file | 3.1 MB, nothing beside it |
+| Program file | 3.6 MB, nothing beside it |
 | From starting it to seeing the bar | 120–150 ms |
 | Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
 | Private memory, three screens | 37 MB |
@@ -140,11 +152,12 @@ else talks to the network only once you switch it on:
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
-| AI plan limits | the `https://` addresses you add, if any |
+| AI plan limits | the `https://` addresses you add, if any; Claude Code asks Anthropic, if you let Smooth start it |
 
 Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
 a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
-status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
+status line of Claude Code, which you can connect in the settings. In VS Code there is no status line, so Smooth can also start Claude Code for a moment and ask it;
+that costs nothing from the limit and is off until you switch it on. Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
 
 ## Limits from anywhere

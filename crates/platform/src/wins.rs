@@ -423,7 +423,7 @@ pub fn listed_game(exe: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
-    /// Something appeared, disappeared, moved between desktops or was minimised.
+    /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
     List,
     /// Another process took the foreground.
     Foreground,
@@ -456,8 +456,8 @@ pub fn watch(post: Post<Change>) {
                 follow(h);
                 Change::Foreground
             }
-            EVENT_SYSTEM_MOVESIZEEND if !FOLLOW.load(Relaxed) => return,
-            EVENT_SYSTEM_MOVESIZEEND => Change::Moved,
+            // It may be on another screen now, which changes the list.
+            EVENT_SYSTEM_MOVESIZEEND => Change::List,
             EVENT_OBJECT_LOCATIONCHANGE => {
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {
@@ -522,8 +522,12 @@ pub fn watch(post: Post<Change>) {
 
 /// A readable name for a program without one: its file description, else the file name.
 pub fn describe(exe: &str) -> String {
+    says(exe, "FileDescription").unwrap_or_else(|| file_stem(exe))
+}
+/// What a program says about itself in its file: `ProductName`, `ProductVersion` and so on.
+pub fn says(exe: &str, what: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::*;
-    let read = || unsafe {
+    unsafe {
         let p = HSTRING::from(exe);
         let n = GetFileVersionInfoSizeW(&p, None);
         if n == 0 {
@@ -536,14 +540,13 @@ pub fn describe(exe: &str) -> String {
             return None;
         }
         let t = std::slice::from_raw_parts(q as *const u16, 2);
-        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\FileDescription", t[0], t[1]));
+        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\{what}", t[0], t[1]));
         if !VerQueryValueW(b.as_ptr() as _, &key, &mut q, &mut len).as_bool() || len < 2 {
             return None;
         }
         let s = text(std::slice::from_raw_parts(q as *const u16, len as usize));
         (!s.trim().is_empty()).then(|| s.trim().to_string())
-    };
-    read().unwrap_or_else(|| file_stem(exe))
+    }
 }
 
 #[cfg(test)]

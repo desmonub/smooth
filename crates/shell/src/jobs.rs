@@ -1,6 +1,8 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::ask;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
+use smooth_core::config::Ai;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -24,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
+    Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
@@ -293,10 +296,19 @@ pub fn files(link: &Link, query: String) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
-        let hits = os::files::search(&query, 8).unwrap_or_default();
-        // Something else was typed in the meantime.
-        if QUERY.load(SeqCst) == turn {
-            link.send(Msg::Files(query, hits));
+        const MAX: usize = 8;
+        // Something else may be typed in the meantime.
+        let current = || QUERY.load(SeqCst) == turn;
+        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
+        if current() {
+            link.send(Msg::Files(query.clone(), hits.clone()));
+        }
+        if hits.len() < MAX && current() {
+            let more = os::files::elsewhere(&query, MAX - hits.len());
+            if !more.is_empty() && current() {
+                hits.extend(more);
+                link.send(Msg::Files(query, hits));
+            }
         }
     });
 }
@@ -368,6 +380,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
+    /// What came of asking Claude Code.
+    pub asked: ask::Outcome,
 }
 
 /// Where T3 Code keeps the state of its providers, one file for each.
@@ -384,42 +398,62 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
-/// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+/// Tells the limits, and asks Claude Code for its own if they are old and somebody would see them.
+pub fn limits(link: &Link, cfg: &Ai, who: ask::Audience) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
-        if cfg.codex {
-            all.extend(codex());
+        if !cfg.ask {
+            ask::forget_failure();
         }
-        let files = t3_files();
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
-        // It reads all accounts together, so one that stayed behind was removed there.
-        let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
-        t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), own: vec![] };
-        if cfg.t3 {
-            all.extend(t3);
-        }
-        for s in &cfg.sources {
-            let own = match s.starts_with("https://") {
-                true => usage::own(&fetched(s), s, os::util::now()),
-                false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
-            };
-            found.own.push(own.len());
-            all.extend(own);
-        }
-        all = usage::merge(all);
-        // Claude and Codex first, accounts of one service together.
-        let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
-        all.sort_by_key(|p| match p.id.as_str() {
-            "claude" => 0,
-            "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
-        });
+        let (all, found) = read_limits(&cfg);
+        let seen = all.iter().find(|p| p.id == "claude").map(|p| p.seen);
+        // Nobody waits for the answer.
         link.send(Msg::Limits(all, found));
+        if cfg.ask && ask::claude(seen, who) {
+            let (all, found) = read_limits(&cfg);
+            link.send(Msg::Limits(all, found));
+        }
     });
+}
+/// Reads the limits the tools left on this computer, and whatever else the settings name.
+fn read_limits(cfg: &Ai) -> (Vec<Plan>, Found) {
+    let f = claude_file();
+    let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+    let mut found = Found::default();
+    if cfg.ask {
+        let (plan, outcome) = ask::known();
+        all.extend(plan);
+        found.asked = outcome;
+    }
+    if cfg.codex {
+        all.extend(codex());
+    }
+    let files = t3_files();
+    let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
+    // It reads all accounts together, so one that stayed behind was removed there.
+    let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
+    t3.retain(|p| p.seen > newest - 86400);
+    found.t3 = files.map(|_| t3.len());
+    if cfg.t3 {
+        all.extend(t3);
+    }
+    for s in &cfg.sources {
+        let own = match s.starts_with("https://") {
+            true => usage::own(&fetched(s), s, os::util::now()),
+            false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
+        };
+        found.own.push(own.len());
+        all.extend(own);
+    }
+    all = usage::merge(all);
+    // Claude and Codex first, accounts of one service together.
+    let maker: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
+    all.sort_by_key(|p| match p.id.as_str() {
+        "claude" => 0,
+        "codex" => 1,
+        _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
+    });
+    (all, found)
 }
 /// A page, asked for at most every five minutes.
 fn fetched(url: &str) -> String {

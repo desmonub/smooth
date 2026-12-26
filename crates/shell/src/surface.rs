@@ -220,6 +220,13 @@ impl Body {
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.visual.StartAnimation(h!("Opacity"), &a)
     }
+    /// Begin where the page before this one had got to.
+    fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
+        self.scroll = at.clamp(0.0, self.limit());
+        self.paint(cx, w, false)?;
+        glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
+        self.mark(cx.scale, None)
+    }
 }
 
 /// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
@@ -958,6 +965,11 @@ impl Surface {
         }
         let mut next = Page::new(cx, &self.glass)?;
         next.paint(cx, &self.glass, &self.what, self.rect, None)?;
+        if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
+            b.resume(cx, &self.what, old.scroll)?;
+            // The pointer has not moved, so the mark stays as it was.
+            b.approach(cx, old.near)?;
+        }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
     }

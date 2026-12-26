@@ -62,6 +62,24 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
+/// for the program that sent it.
+pub fn link(xml: &str) -> Option<String> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    let tag = &rest[..end_of_tag(rest)?];
+    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
+        return None;
+    }
+    attr(tag, "launch").filter(|l| is_link(l))
+}
+/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
+fn is_link(s: &str) -> bool {
+    let Some((scheme, _)) = s.split_once(':') else { return false };
+    // One letter is a drive.
+    let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+}
+
 /// Everything one program has sent, as places in the list it was made from, newest first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
@@ -224,6 +242,35 @@ mod tests {
     fn one_title_needs_no_stack() {
         let g = group(&sent(&[("chat", "Ola"), ("chat", "Ola"), ("chat", "Ola")]), &["chat".to_string()].into());
         assert_eq!(g[0].listed().collect::<Vec<_>>(), [(0, None), (1, None), (2, None)]);
+    }
+    #[test]
+    fn finds_where_a_click_leads() {
+        let to = |l: &str| Some(l.to_string());
+        assert_eq!(link(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
+        assert_eq!(link("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
+        for x in [
+            "",
+            "<toast",
+            "<toast>",
+            "<toasts activationType=\"protocol\" launch=\"a-b:c\"/>",
+            // Only the program itself knows what this means.
+            r#"<toast launch="ms-settings:printers"/>"#,
+            r#"<toast activationType="foreground" launch="ms-settings:printers"/>"#,
+            r#"<toast activationType="protocol"/>"#,
+            // A button leads somewhere else than the notification.
+            r#"<toast><actions><action activationType="protocol" launch="ms-settings:printers"/></actions></toast>"#,
+            // Nothing that would start a program or open a file.
+            r#"<toast activationType="protocol" launch=""/>"#,
+            r#"<toast activationType="protocol" launch="calc.exe"/>"#,
+            r#"<toast activationType="protocol" launch="C:\Windows\notepad.exe"/>"#,
+            r#"<toast activationType="protocol" launch="\\server\a.exe"/>"#,
+            r#"<toast activationType="protocol" launch="File:///C:/Windows/notepad.exe"/>"#,
+            r#"<toast activationType="protocol" launch="shell:AppsFolder\x"/>"#,
+            r#"<toast activationType="protocol" launch=" ms-settings:printers"/>"#,
+            r#"<toast activationType="protocol" launch="1a:b"/>"#,
+        ] {
+            assert_eq!(link(x), None, "{x}");
+        }
     }
     #[test]
     fn leaves_the_rest_alone() {

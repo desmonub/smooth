@@ -1,6 +1,7 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{about, charge, utc};
 use super::welcome::mark;
+use crate::ask::Outcome;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
@@ -172,6 +173,7 @@ macro_rules! picks {
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
+        Island::Tray => tr("Background icons"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
@@ -184,8 +186,15 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::Batteries => tr("Batteries"),
         Island::Shelf => tr("Shelf"),
-        Island::Tray => tr("Background icons"),
     }
+}
+
+/// One set of switches for two lists, so it is on the page of each.
+fn row_buttons(l: &mut List, rows: &Rows) {
+    l.section(tr("Buttons in the stash and recent files"));
+    l.toggle(tr("Show in folder"), "", rows.folder, |c| c.rows.folder ^= true);
+    l.toggle(tr("More options"), tr("The same menu as with a right click"), rows.more, |c| c.rows.more ^= true);
+    l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), rows.remove, |c| c.rows.remove ^= true);
 }
 
 fn rows(l: &mut List, p: Page) {
@@ -232,6 +241,14 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            if cfg.bar.all_screens {
+                l.pick(
+                    tr("Open apps"),
+                    tr("On the bar of each screen"),
+                    picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
+                );
+            }
+            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the edge of the screen to bring it back"),
@@ -259,7 +276,22 @@ fn rows(l: &mut List, p: Page) {
                 tr("Programs that run without a window"),
                 &[at(tr("In Quick settings"), Tray::Quick), at(tr("Behind an arrow"), Tray::Arrow), at(tr("On the bar"), Tray::Bar)],
             );
+            if super::quick::pins_count(st) {
+                l.button(tr("Pin icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            }
+            if cfg.bar.order.contains(&Island::Disk) {
+                l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
             l.section(tr("Apps"));
+            l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
+            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
+                let size = cfg.bar.icon_size;
+                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
+                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
+                let color = l.ui.c.text;
+                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+            }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
@@ -282,7 +314,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
-            row_buttons(l);
+            row_buttons(l, &cfg.rows);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
@@ -297,7 +329,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
-            row_buttons(l);
+            row_buttons(l, &cfg.rows);
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
@@ -368,10 +400,19 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             if st.claude_ready {
-                l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
+                l.row("Claude Code", tr("Connected: limits update while you use it in a terminal"), 0.0);
             } else {
                 l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
             }
+            let sub = match st.found.asked {
+                Outcome::Missing => tr("Claude Code was not found on this computer"),
+                Outcome::Old => tr("Your Claude Code is too old for this. Please update it"),
+                Outcome::Silent => tr("Claude Code did not answer. Smooth will try again"),
+                Outcome::Nothing => tr("It named no limits. Is it up to date and signed in with a plan?"),
+                Outcome::Spent => tr("Stopped until Smooth restarts, as asking was not free"),
+                Outcome::None | Outcome::Limits => tr("Works in VS Code too. Starts it for a moment and costs nothing from the limit"),
+            };
+            l.toggle(tr("Ask Claude Code for its limits"), sub, cfg.ai.ask, |c| c.ai.ask ^= true);
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
@@ -540,15 +581,6 @@ fn device_row(l: &mut List, d: &Device) {
     let ids = d.ids.clone();
     let hide = Act::Set(Rc::new(move |c: &mut Config| c.batteries.hide(&ids, shown)));
     l.ui.toggle(rect(r.right() - 2.0 * ROW_PAD - 42.0, r.y, 2.0 * ROW_PAD + 42.0, r.h), ROW_PAD, ROW_RADIUS, shown, &name, hide);
-}
-
-/// Set from Home and from Start alike, so both pages show them.
-fn row_buttons(l: &mut List) {
-    let rows = &l.ui.st.cfg.rows;
-    l.section(tr("Buttons in the stash and recent files"));
-    l.toggle(tr("Show in folder"), "", rows.folder, |c| c.rows.folder ^= true);
-    l.toggle(tr("More options"), tr("The same menu as with a right click"), rows.more, |c| c.rows.more ^= true);
-    l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), rows.remove, |c| c.rows.remove ^= true);
 }
 
 /// Limits from anywhere, in the format of `usage::own`.

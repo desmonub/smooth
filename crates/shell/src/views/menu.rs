@@ -33,13 +33,14 @@ fn to_folder(id: &str, to: Option<String>) -> Act {
     let id = id.to_string();
     Act::Set(Rc::new(move |c| folders::put(&mut c.search.folders, &id, to.as_deref())))
 }
-fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
+fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
-            let open = t.is_some_and(|t| !t.windows.is_empty());
+            let windows = st.windows_on(id, monitor).len();
+            let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
             if open && !game {
@@ -51,7 +52,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
-            if t.is_some_and(|t| t.windows.len() > 1) {
+            if windows > 1 {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
@@ -61,8 +62,7 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
                 v.push(None);
-                let many = t.is_some_and(|t| t.windows.len() > 1);
-                v.push(i(g::CLOSE, if many { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
+                v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
                 // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
@@ -144,7 +144,17 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
-        Menu::Tray(pid) => vec![bad(g::STOP, tr("End task"), Act::EndProcess(*pid))],
+        Menu::Tray(pid, key) => {
+            let mut rows = vec![];
+            if super::quick::pins_count(st) {
+                let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
+                rows.push(i(glyph, label, super::quick::toggle_pin(key.clone())));
+            }
+            if let Some(pid) = pid {
+                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
+            }
+            rows
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![i(g::PASTE, tr("Paste"), Act::Paste(*id)), i(g::COPY, tr("Copy"), Act::StashCopy(*id))];
@@ -175,8 +185,8 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
     }
 }
 
-pub fn size(st: &State, sh: &Shared, m: &Menu) -> (f32, f32) {
-    let v = items(st, m);
+pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
+    let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
@@ -185,7 +195,7 @@ pub fn size(st: &State, sh: &Shared, m: &Menu) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
-    for i in items(ui.st, m) {
+    for i in items(ui.st, ui.ctx.monitor, m) {
         let Some(i) = i else {
             let r = a.cut_top(GAP);
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
@@ -209,22 +219,12 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
 mod tests {
     use super::*;
     #[test]
-    fn only_what_is_on_the_list_can_be_taken_off_it() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
-        let mut st = State::new(Default::default(), look);
-        st.recent = vec![("Plan.txt".into(), r"C:\Notes\Plan.txt".into())];
-        let off = |st: &State, p: &str| items(st, &Menu::File(p.into())).into_iter().flatten().any(|i| matches!(i.act, Act::Unlist(q) if q == p));
-        assert!(off(&st, r"C:\Notes\Plan.txt") && !off(&st, r"C:\Notes\Other.txt"));
-        st.cfg.search.recent = false;
-        assert!(!off(&st, r"C:\Notes\Plan.txt"));
-    }
-    #[test]
     fn an_app_can_be_put_into_a_folder_and_out_of_it() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = ["Chess", "Go"].map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.into(), ..Default::default() }).to_vec();
-        let says = |st: &State, m: Menu| items(st, &m).into_iter().flatten().map(|i| i.label).collect::<Vec<_>>();
-        let choose = |st: &mut State, m: Menu, label: &str| match items(st, &m).into_iter().flatten().find(|i| i.label == label).map(|i| i.act) {
+        let says = |st: &State, m: Menu| items(st, 0, &m).into_iter().flatten().map(|i| i.label).collect::<Vec<_>>();
+        let choose = |st: &mut State, m: Menu, label: &str| match items(st, 0, &m).into_iter().flatten().find(|i| i.label == label).map(|i| i.act) {
             Some(Act::Set(f)) => f(&mut st.cfg),
             _ => panic!("{label}"),
         };
@@ -244,5 +244,15 @@ mod tests {
         // Without the list there is nothing to sort.
         st.cfg.search.all_apps = false;
         assert!(!has(&st, "New folder"));
+    }
+    #[test]
+    fn only_what_is_on_the_list_can_be_taken_off_it() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.recent = vec![("Plan.txt".into(), r"C:\Notes\Plan.txt".into())];
+        let off = |st: &State, p: &str| items(st, 0, &Menu::File(p.into())).into_iter().flatten().any(|i| matches!(i.act, Act::Unlist(q) if q == p));
+        assert!(off(&st, r"C:\Notes\Plan.txt") && !off(&st, r"C:\Notes\Other.txt"));
+        st.cfg.search.recent = false;
+        assert!(!off(&st, r"C:\Notes\Plan.txt"));
     }
 }

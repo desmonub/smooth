@@ -53,12 +53,6 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
-/// Columns and rows for `n` things in a compact block, no wider than `most`, with rows as even as they get.
-pub fn block(n: usize, most: usize) -> (usize, usize) {
-    let rows = n.div_ceil(most).max(1);
-    (n.div_ceil(rows).max(1), rows)
-}
-
 /// The mark at the edge of a scrolled list: how far down it is and how tall. It is as much of the
 /// `view` as the view is of the `total`, but never too small to take hold of.
 pub fn scroll_mark(view: f32, total: f32, scroll: f32) -> (f32, f32) {
@@ -70,6 +64,12 @@ pub fn scroll_mark(view: f32, total: f32, scroll: f32) -> (f32, f32) {
 pub fn scroll_at(view: f32, total: f32, y: f32) -> f32 {
     let (_, h) = scroll_mark(view, total, 0.0);
     (y / (view - h).max(1.0)).clamp(0.0, 1.0) * (total - view).max(0.0)
+}
+
+/// Columns and rows for `n` things in a compact block, no wider than `most`, with rows as even as they get.
+pub fn block(n: usize, most: usize) -> (usize, usize) {
+    let rows = n.div_ceil(most).max(1);
+    (n.div_ceil(rows).max(1), rows)
 }
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
@@ -187,10 +187,6 @@ mod tests {
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
     }
     #[test]
-    fn a_block_leaves_no_ragged_end() {
-        assert_eq!([0, 1, 5, 6, 7, 10, 11, 23].map(|n| block(n, 5)), [(1, 1), (1, 1), (5, 1), (3, 2), (4, 2), (5, 2), (4, 3), (5, 5)]);
-    }
-    #[test]
     fn what_can_be_narrower_takes_what_fits() {
         let w = [150.0, 120.0, 90.0, 50.0];
         assert_eq!([200.0, 150.0, 149.0, 90.0, 50.0, 10.0, -300.0].map(|room| widest(&w, room)), [0, 0, 1, 2, 3, 3, 3]);
@@ -199,6 +195,10 @@ mod tests {
     #[test]
     fn a_grid_fills_its_width() {
         assert_eq!([598.0, 552.0, 551.0, 414.0, 100.0, 0.0].map(|w| columns(w, 132.0, 8.0)), [4, 4, 3, 3, 1, 1]);
+    }
+    #[test]
+    fn a_block_leaves_no_ragged_end() {
+        assert_eq!([0, 1, 5, 6, 7, 10, 11, 23].map(|n| block(n, 5)), [(1, 1), (1, 1), (5, 1), (3, 2), (4, 2), (5, 2), (4, 3), (5, 5)]);
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

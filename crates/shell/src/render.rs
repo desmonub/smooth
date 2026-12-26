@@ -105,11 +105,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Home
         }
-        // The same with every button there is at the end of a row.
-        "stash-buttons" | "start-buttons" => {
-            st.cfg.rows = Rows { folder: true, more: true, remove: true };
-            return pick(st, name.trim_end_matches("-buttons"));
-        }
         "stash" | "stash-texts" | "stash-links" | "stash-pictures" | "stash-empty" | "stash-off" => {
             copy(st);
             let utc = os::util::now();
@@ -129,6 +124,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.feeds.clipboard = name != "stash-off";
             What::Home
         }
+        // The same with every button there is at the end of a row.
+        "stash-buttons" | "start-buttons" => {
+            st.cfg.rows = Rows { folder: true, more: true, remove: true };
+            return pick(st, name.trim_end_matches("-buttons"));
+        }
         "shelf" | "shelf-empty" | "shelf-over" | "shelf-bar" | "shelf-bar-empty" | "shelf-bar-over" | "shelf-island" | "shelf-island-over" => {
             st.tab = Tab::Shelf;
             if !name.ends_with("empty") {
@@ -141,21 +141,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 n if n.starts_with("shelf-bar") => What::Widget(Island::Shelf),
                 n if n.starts_with("shelf-island") => What::Island(Island::Shelf),
                 _ => What::Home,
-            }
-        }
-        "tray" | "tray-few" | "tray-arrow" | "tray-bar" | "tray-more" | "tray-wide" | "tray-quick" | "tray-settings" => {
-            // As many as fit on the island in a picture, or more.
-            background(st, if name == "tray-few" { 3 } else { 10 - 2 * (name == "tray-bar") as usize });
-            st.cfg.put_tray(if name.ends_with("arrow") || name == "tray" || name == "tray-few" { Tray::Arrow } else { Tray::Bar });
-            match name {
-                "tray" | "tray-few" => What::Widget(Island::Tray),
-                "tray-quick" => What::Quick(Quick::Main),
-                "tray-settings" => What::Settings(Page::Bar),
-                "tray-wide" => {
-                    st.cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Disk, Island::Batteries, Island::Shelf, Island::Tray];
-                    return Some(vec![]);
-                }
-                _ => What::Island(Island::Tray),
             }
         }
         // The same with previews: `shelf-large` in the pill, `shelf-large-bar` on its own, `shelf-large-island`, `shelf-large-whole` bar.
@@ -267,10 +252,46 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
+        "media-preview" | "media-paused" => {
+            let id = "MSEdge";
+            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
+            st.owner.insert(401, id.into());
+            st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
+            What::Windows(id.into())
+        }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "tray" | "tray-few" | "tray-arrow" | "tray-bar" | "tray-more" | "tray-wide" | "tray-quick" | "tray-settings" | "tray-pins" | "tray-pinned" => {
+            // As many as fit on the island in a picture, or more.
+            background(st, if name == "tray-few" { 3 } else { 10 - 2 * (name == "tray-bar") as usize });
+            st.cfg.put_tray(if name.ends_with("arrow") || name == "tray" || name == "tray-few" || name.starts_with("tray-pin") { Tray::Arrow } else { Tray::Bar });
+            if name.starts_with("tray-pin") {
+                // Three of them beside the arrow.
+                for i in [6, 0, 2] {
+                    st.cfg.bar.toggle_tray_pin(&st.tray[i].pin_key);
+                }
+            }
+            match name {
+                "tray" | "tray-few" => What::Widget(Island::Tray),
+                "tray-quick" => What::Quick(Quick::Main),
+                "tray-pins" => What::Quick(Quick::Tray),
+                "tray-settings" => What::Settings(Page::Bar),
+                "tray-wide" => {
+                    st.cfg.bar.order = vec![Island::Github, Island::Cpu, Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Disk, Island::Batteries, Island::Shelf, Island::Tray];
+                    return Some(vec![]);
+                }
+                _ => What::Island(Island::Tray),
+            }
+        }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "mixer" | "mixer-empty" => {
+            st.mixer = true;
+            if name == "mixer-empty" {
+                st.sound.sessions.clear();
+            }
+            What::Quick(Quick::Main)
+        }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
@@ -336,17 +357,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
-/// Programs that run in the background, with icons that come with Windows.
-fn background(st: &mut State, n: usize) {
-    let names = ["SecurityHealthSystray", "Taskmgr", "mspaint", "notepad", "osk", "Magnify", "charmap", "SnippingTool", "dfrgui", "cleanmgr", "msinfo32", "perfmon"];
-    let icons = names.iter().filter_map(|n| Some(os::tray::Icon::made_up(n, os::apps::icon(&format!(r"C:\Windows\System32\{n}.exe"), 32)?)));
-    st.tray = icons.take(n).collect();
-    for (i, t) in st.tray.iter().enumerate() {
-        let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
-        st.icons.borrow_mut().insert(format!("tray:{i}"), b);
-    }
-}
-
 /// An afternoon on which one program had a lot to say, and nobody else, or some others in between.
 fn busy(st: &mut State, one: bool) {
     let utc = os::util::now();
@@ -384,6 +394,17 @@ fn busy(st: &mut State, one: bool) {
     }
     v.sort_by_key(|n| std::cmp::Reverse(n.at));
     st.notes = v;
+}
+
+/// Programs that run in the background, with icons that come with Windows.
+fn background(st: &mut State, n: usize) {
+    let names = ["SecurityHealthSystray", "Taskmgr", "mspaint", "notepad", "osk", "Magnify", "charmap", "SnippingTool", "dfrgui", "cleanmgr", "msinfo32", "perfmon"];
+    let icons = names.iter().filter_map(|n| Some(os::tray::Icon::made_up(n, os::apps::icon(&format!(r"C:\Windows\System32\{n}.exe"), 32)?)));
+    st.tray = icons.take(n).collect();
+    for (i, t) in st.tray.iter().enumerate() {
+        let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
+        st.icons.borrow_mut().insert(format!("tray:{i}"), b);
+    }
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
@@ -594,7 +615,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, tray: if st.cfg.tray() == Tray::Bar { 8 } else { 0 }, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, tray: views::quick::outside(st).min(8), monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
@@ -761,8 +782,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
-    let disk = |letter, label: &str, free, total| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953), disk('D', "Games", 120, 1862)], down: 1.4e6, up: 9.2e4 };
+    let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
+    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
@@ -770,8 +791,16 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
         .collect();
     let utc = os::util::now();
-    let note =
-        |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: title.into(), body: body.into(), at: utc - ago, face: None };
+    let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
+        id,
+        app: app.into(),
+        aumid: aumid.into(),
+        title: title.into(),
+        body: body.into(),
+        at: utc - ago,
+        face: None,
+        link: None,
+    };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
         note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
@@ -806,7 +835,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
-    st.found = crate::jobs::Found { t3: Some(2), own: vec![] };
+    st.found = crate::jobs::Found { t3: Some(2), ..Default::default() };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {

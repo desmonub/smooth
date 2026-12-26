@@ -235,18 +235,32 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
-    let m = keys.center(128.0, 32.0);
     use smooth_platform::media::Cmd;
+    transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+}
+
+pub(super) fn transport_keys(
+    ui: &mut Ui,
+    keys: Rect,
+    playing: bool,
+    prev: Option<smooth_platform::media::Cmd>,
+    toggle: Option<smooth_platform::media::Cmd>,
+    next: Option<smooth_platform::media::Cmd>,
+) {
+    let c = ui.c;
+    let m = keys.center(128.0, 32.0);
     let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));
-    if t.can_prev {
-        ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
+    if let Some(cmd) = prev {
+        ui.icon_button(p, g::PREV, tr("Previous"), Act::Media(cmd));
     }
-    ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
-    let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
-    ui.p.icon(if t.playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
-    ui.spot(k, if t.playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(Cmd::Toggle));
-    if t.can_next {
-        ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(Cmd::Next));
+    if let Some(cmd) = toggle {
+        ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
+        let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
+        ui.p.icon(if playing { g::PAUSE } else { g::PLAY }, k, 14.0, ink);
+        ui.spot(k, if playing { tr("Pause") } else { tr("Play") }, 16.0, Act::Media(cmd));
+    }
+    if let Some(cmd) = next {
+        ui.icon_button(n, g::NEXT, tr("Next"), Act::Media(cmd));
     }
 }
 
@@ -783,7 +797,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = |h| Ctx { apps: 0, tray: 0, monitor: 0, w: 1366.0, h };
         assert_eq!(list_height(&st, ctx(1080.0)), LIST, "nothing needs more");
-        st.notes = (1..25).map(|id| Note { id, app: "Terminal".into(), aumid: "t".into(), title: format!("{}", id % 5), body: String::new(), at: 0, face: None }).collect();
+        st.notes = (1..25).map(|id| Note { id, app: "Terminal".into(), aumid: "t".into(), title: format!("{}", id % 5), body: String::new(), at: 0, face: None, link: None }).collect();
         for month in [false, true] {
             st.month = month;
             for h in [640.0, 720.0, 768.0, 864.0, 1080.0, 1440.0] {
@@ -806,7 +820,7 @@ mod tests {
     fn lists_open_folded_up_unless_there_is_only_one() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
-        let note = |id, app: &str, aumid: &str| Note { id, app: app.into(), aumid: aumid.into(), title: "done".into(), body: String::new(), at: 0, face: None };
+        let note = |id, app: &str, aumid: &str| Note { id, app: app.into(), aumid: aumid.into(), title: "done".into(), body: String::new(), at: 0, face: None, link: None };
         st.notes = vec![note(1, "Terminal", "t"), note(2, "Terminal", "t")];
         st.sort = Sort::Links;
         st.fold();
