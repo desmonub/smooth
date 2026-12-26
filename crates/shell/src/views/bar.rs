@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -76,7 +76,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = (i == Island::Ai).then(|| s.detail.clone());
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -93,9 +93,9 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
-            let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            // Which limit the ring stands for changes with time, so it is named.
+            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}: {}", p.name, super::widgets::window_name(&w), st.cfg.ai.says(w.used))).collect();
+            all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         _ => String::new(),
@@ -163,14 +163,6 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
         load_color(c, v).alpha(0.3)
     } else {
         c.track
-    }
-}
-/// How far a limit is used, in words.
-pub fn limit(ai: &Ai, used: f32) -> String {
-    let p = percent(ai.shown(used / 100.0));
-    match ai.count {
-        Count::Left => tr("{} left").replace("{}", &p),
-        Count::Used => p,
     }
 }
 pub fn speed(v: f64) -> String {

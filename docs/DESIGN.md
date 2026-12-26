@@ -212,7 +212,7 @@ never answered are put back (`core/tray_memory.rs`). A program that is known to 
 Plan limits are read, not asked for, with one exception further down. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
-account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
+account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used. Wherever there is room for words, a percentage says which of the two it is.
 
 The exception is Claude Code, once it is switched on. Its status line only exists in a terminal, so whoever uses it in VS Code would never see a number.
 `shell/ask.rs` starts the newest one on this computer with `-p /usage`, reads percentages and times from what it prints, and that is all: Claude Code signs in
