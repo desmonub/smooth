@@ -286,13 +286,16 @@ impl<'a, 'p> Ui<'a, 'p> {
         if let Some(gl) = glyph {
             self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
         }
-        // The tint is not a share of anything with a name, so it goes without a number.
-        if self.st.cfg.look.numbers && !matches!(slide, Slide::Tint) {
+        if self.st.cfg.look.numbers {
+            let number = match slide {
+                Slide::IconSize => format!("{} px", self.st.cfg.bar.icon_size as u32),
+                _ => percent(v),
+            };
             // Once for each side of the edge of the fill, which may run right through the digits.
             let at = rect(r.x, r.y, r.w - 14.0, r.h);
             for (side, color) in [(rect(r.x, r.y, fill.w, r.h), self.c.on_accent), (rect(fill.right(), r.y, r.w - fill.w, r.h), self.c.text)] {
                 self.p.clip(side);
-                self.right(&percent(v), at, 12.5, 600, color);
+                self.right(&number, at, 12.5, 600, color);
                 self.p.unclip();
             }
         }

@@ -160,7 +160,7 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
-    /// Percentages on the sliders for brightness and volume.
+    /// Each slider shows its value.
     pub numbers: bool,
     pub style: MotionStyle,
     pub speed: MotionSpeed,

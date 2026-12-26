@@ -511,4 +511,4 @@ Needs “Remember what I copy”, under Privacy = Wymaga „Zapamiętuj, co kopi
 Screenshots = Zrzuty ekranu
 They wait in the pill for a moment, to be dragged where you need them = Czekają chwilę w pigułce, by przeciągnąć je, gdzie trzeba
 Numbers on the sliders = Liczby na suwakach
-Brightness and volume in percent = Jasność i głośność w procentach
+Each slider shows its value = Każdy suwak pokazuje swoją wartość
