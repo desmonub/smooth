@@ -1,6 +1,7 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::ask::Outcome;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
@@ -364,10 +365,19 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             if st.claude_ready {
-                l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
+                l.row("Claude Code", tr("Connected: limits update while you use it in a terminal"), 0.0);
             } else {
                 l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
             }
+            let sub = match st.found.asked {
+                Outcome::Missing => tr("Claude Code was not found on this computer"),
+                Outcome::Old => tr("Your Claude Code is too old for this. Please update it"),
+                Outcome::Silent => tr("Claude Code did not answer. Smooth will try again"),
+                Outcome::Nothing => tr("It named no limits. Is it up to date and signed in with a plan?"),
+                Outcome::Spent => tr("Stopped until Smooth restarts, as asking was not free"),
+                Outcome::None | Outcome::Limits => tr("Works in VS Code too. Starts it for a moment and costs nothing from the limit"),
+            };
+            l.toggle(tr("Ask Claude Code for its limits"), sub, cfg.ai.ask, |c| c.ai.ask ^= true);
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };

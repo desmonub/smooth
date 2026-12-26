@@ -200,10 +200,24 @@ The parser accepts any bytes without panicking.
 
 ## Limits and faces
 
-Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
+Plan limits are read, not asked for, with one exception further down. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
 line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
+
+The exception is Claude Code, once it is switched on. Its status line only exists in a terminal, so whoever uses it in VS Code would never see a number.
+`shell/ask.rs` starts the newest one on this computer with `-p /usage`, reads percentages and times from what it prints, and that is all: Claude Code signs in
+by itself, and Smooth never sees a token. It answers that command without the model, so it costs nothing. Three things keep it that way:
+
+- The arguments go to the program as they are, never through a shell. A `/usage` that arrives as something else would be a question to the model.
+- One of them is `--safe-mode`. Versions too old to have it refuse to start before anything is sent, and Smooth does not start them in the first place:
+  the version is in the file of the program.
+- If an answer ever reports a turn, a cost or a word from the model, Smooth does not ask again until it restarts, and the settings say so.
+
+It asks when the numbers are older than ten minutes, whoever they came from, and at most once in ten minutes, failures included. With only the bar on show,
+Claude Code must also have written to a conversation since the last time, so nothing runs while nobody uses it. Opening the panel is reason enough by itself,
+as the Claude app and the website use the same limits and Smooth does not see that. Nothing waits for the answer. After 30 seconds the program is ended with
+everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for

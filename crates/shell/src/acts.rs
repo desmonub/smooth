@@ -370,7 +370,7 @@ impl App {
             }
             Act::ClaudeSetup => {
                 match crate::install::claude_setup() {
-                    Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
+                    Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer in a terminal.")),
                     Err(e) => self.say(tr("That did not work"), &e),
                 }
                 self.st.claude_ready = crate::install::claude_ready();
