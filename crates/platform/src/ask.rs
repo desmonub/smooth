@@ -106,17 +106,25 @@ mod tests {
     /// The program starts another one and waits for it. Both have to go, and what was said until then is kept.
     #[test]
     fn whoever_hangs_is_ended_with_everything_it_started() {
-        let script = "$p = Start-Process ping.exe '-n 300 127.0.0.1' -NoNewWindow -PassThru; \"$PID $($p.Id)\"; $p.WaitForExit()";
+        let dir = std::env::temp_dir().join(format!("smooth-hangs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Windows does not let go of the file of a program that still runs.
+        let other = dir.join("other.exe");
+        std::fs::copy(system("ping.exe"), &other).unwrap();
+        let script = dir.join("hangs.cmd");
+        std::fs::write(&script, "@echo started\r\n@\"%~dp0other.exe\" -n 300 127.0.0.1 >nul\r\n").unwrap();
         let since = Instant::now();
-        let a = run(&system(r"WindowsPowerShell\v1.0\powershell.exe"), &["-NoProfile", "-Command", script], &std::env::temp_dir(), Duration::from_secs(10)).unwrap();
-        assert!(!a.done && since.elapsed() < Duration::from_secs(15), "{:?}", since.elapsed());
-        let ids: Vec<u32> = a.text.lines().next().unwrap_or_default().split(' ').filter_map(|n| n.parse().ok()).collect();
-        assert_eq!(ids.len(), 2, "{}", a.text);
-        // Windows needs a moment to clear away the one we do not wait for.
-        std::thread::sleep(Duration::from_millis(500));
-        for id in ids {
-            let exe = crate::util::process_path(id).unwrap_or_default().to_lowercase();
-            assert!(!exe.ends_with("ping.exe") && !exe.ends_with("powershell.exe"), "{exe} is still there");
-        }
+        let a = run(&script, &[], &dir, Duration::from_secs(3)).unwrap();
+        assert!(!a.done && a.text.trim() == "started", "{}", a.text);
+        assert!((3..10).contains(&since.elapsed().as_secs()), "{:?}", since.elapsed());
+        // It needs a moment to clear away the one we do not wait for.
+        let gone = (0..50).any(|_| {
+            std::fs::remove_file(&other).is_ok() || {
+                std::thread::sleep(Duration::from_millis(100));
+                false
+            }
+        });
+        assert!(gone, "the other one still runs");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
