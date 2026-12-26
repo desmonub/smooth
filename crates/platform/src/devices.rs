@@ -1,5 +1,5 @@
-//! Batteries of controllers, mice, keyboards and headphones. Four places know about them: Bluetooth,
-//! the Xbox driver, the reports of PlayStation pads, and Logitech devices, which answer when asked.
+//! Batteries of controllers, mice, keyboards and headphones. These know about them: Bluetooth, the Xbox
+//! driver, the reports of PlayStation pads, and the devices of Logitech, Razer and HyperX that answer when asked.
 //! Nothing is ever changed on a device.
 use crate::{util, Post};
 use smooth_core::devices::{self, Charge, Device, Kind};
@@ -38,7 +38,7 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
         let mut watch = false;
         let mut listen = false;
         let mut last = None;
-        let mut logitech = Logitech::default();
+        let mut asked = Asked::default();
         loop {
             let cmd = if watch { rx.recv_timeout(EVERY) } else { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) };
             match cmd {
@@ -56,7 +56,7 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
                 }
                 Ok(Cmd::ListenOnly(on)) => {
                     listen = on;
-                    logitech = Logitech::default();
+                    asked = Asked::default();
                     if !watch {
                         continue;
                     }
@@ -75,7 +75,7 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
                 }
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
             }
-            let all = read((!listen).then_some(&mut logitech));
+            let all = read((!listen).then_some(&mut asked));
             if last.as_ref() != Some(&all) {
                 last = Some(all.clone());
                 post(all);
@@ -103,8 +103,8 @@ fn announce(tx: Sender<Cmd>) {
     }
 }
 
-/// Without `logitech` nothing is sent to any device.
-fn read(logitech: Option<&mut Logitech>) -> Vec<Device> {
+/// Without `asked` nothing is sent to any device.
+fn read(asked: Option<&mut Asked>) -> Vec<Device> {
     let mut all: Vec<Device> = crate::net::paired()
         .into_iter()
         .filter(|d| d.connected)
@@ -113,7 +113,11 @@ fn read(logitech: Option<&mut Logitech>) -> Vec<Device> {
     let paths = hid_paths();
     all.extend(xbox(&all));
     all.extend(playstation(&paths));
-    all.extend(logitech.into_iter().flat_map(|l| l.read(&paths)));
+    if let Some(a) = asked {
+        all.extend(a.logitech.read(&paths));
+        all.extend(a.razer.read(&paths));
+        all.extend(hyperx(&paths));
+    }
     devices::merge(all)
 }
 
@@ -162,6 +166,7 @@ struct Hid {
     page: u16,
     input: usize,
     output: usize,
+    feature: usize,
 }
 impl Drop for Hid {
     fn drop(&mut self) {
@@ -172,11 +177,10 @@ impl Drop for Hid {
     }
 }
 impl Hid {
-    fn open(path: &str, write: bool) -> Option<Hid> {
+    fn open(path: &str, access: GENERIC_ACCESS_RIGHTS) -> Option<Hid> {
         unsafe {
-            let access = if write { GENERIC_READ | GENERIC_WRITE } else { GENERIC_READ };
             let file = CreateFileW(&HSTRING::from(path), access.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, None).ok()?;
-            let mut h = Hid { file, event: HANDLE::default(), page: 0, input: 0, output: 0 };
+            let mut h = Hid { file, event: HANDLE::default(), page: 0, input: 0, output: 0, feature: 0 };
             h.event = CreateEventW(None, true, false, None).ok()?;
             let mut data = PHIDP_PREPARSED_DATA::default();
             if !HidD_GetPreparsedData(file, &mut data) {
@@ -185,9 +189,15 @@ impl Hid {
             let mut caps = HIDP_CAPS::default();
             let ok = HidP_GetCaps(data, &mut caps) == HIDP_STATUS_SUCCESS;
             let _ = HidD_FreePreparsedData(data);
-            (h.page, h.input, h.output) = (caps.UsagePage, caps.InputReportByteLength as usize, caps.OutputReportByteLength as usize);
+            (h.page, h.input, h.output, h.feature) = (caps.UsagePage, caps.InputReportByteLength as usize, caps.OutputReportByteLength as usize, caps.FeatureReportByteLength as usize);
             ok.then_some(h)
         }
+    }
+    fn name(&self) -> Option<String> {
+        let mut b = [0u16; 126];
+        unsafe { HidD_GetProductString(self.file, b.as_mut_ptr() as *mut _, size_of_val(&b) as u32) }.then_some(())?;
+        let len = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+        Some(String::from_utf16_lossy(&b[..len])).filter(|n| !n.is_empty())
     }
     /// Wait for what was started, but not forever. The buffer has to outlive this call, whatever happens.
     fn finish(&self, over: &OVERLAPPED, begun: Result<()>, wait: Duration) -> Option<usize> {
@@ -232,7 +242,7 @@ fn playstation(paths: &[String]) -> Vec<Device> {
             _ => continue,
         };
         // Generic desktop: the pad itself, and not its touchpad or its sound.
-        let charge = Hid::open(p, false).filter(|h| h.page == 1).and_then(|h| parse(&h.read(Duration::from_millis(200))?));
+        let charge = Hid::open(p, GENERIC_READ).filter(|h| h.page == 1).and_then(|h| parse(&h.read(Duration::from_millis(200))?));
         out.extend(charge.map(|charge| Device { ids: vec![p.clone()], name: name.into(), kind: Kind::Pad, charge }));
     }
     out
@@ -264,7 +274,7 @@ impl Logitech {
         for p in paths {
             let Some((0x046d, product)) = ids(p) else { continue };
             // Their own page, and the long kind of report.
-            let Some(h) = Hid::open(p, true).filter(|h| h.page >= 0xff00 && h.output == 20 && h.input == 20) else { continue };
+            let Some(h) = Hid::open(p, GENERIC_READ | GENERIC_WRITE).filter(|h| h.page >= 0xff00 && h.output == 20 && h.input == 20) else { continue };
             // A receiver has up to six devices behind it, anything else is the device itself.
             let slots = if product >> 8 == 0xc5 { 1..=6 } else { 0xff..=0xff };
             for slot in slots {
@@ -327,6 +337,88 @@ fn ask(h: &Hid, slot: u8, index: u8, call: u8, with: &[u8]) -> Option<[u8; 16]> 
     }
 }
 
+/// What is remembered about those that only tell when asked.
+#[derive(Default)]
+struct Asked {
+    logitech: Logitech,
+    razer: Razer,
+}
+
+/// Mice, by the path of their receiver or cable.
+#[derive(Default)]
+struct Razer(HashMap<String, (Device, Instant)>);
+impl Razer {
+    fn read(&mut self, paths: &[String]) -> Vec<Device> {
+        self.0.retain(|p, d| paths.contains(p) && d.1.elapsed() < ASLEEP);
+        for p in paths {
+            // Mice have the low numbers. Of their several parts only the first one takes questions.
+            if !matches!(ids(p), Some((0x1532, 0..=0xff))) || !p.contains("&mi_00") {
+                continue;
+            }
+            if let Some(d) = razer(p) {
+                self.0.insert(p.clone(), (d, Instant::now()));
+            }
+        }
+        self.0.values().map(|d| d.0.clone()).collect()
+    }
+}
+fn razer(path: &str) -> Option<Device> {
+    // Windows keeps mice to itself, but questions need no right to read.
+    let h = Hid::open(path, GENERIC_ACCESS_RIGHTS(0)).filter(|h| h.feature == 91)?;
+    let (mark, level) = [0x1f, 0x3f, 0xff].into_iter().find_map(|m| Some((m, razer_ask(&h, m, devices::RAZER_LEVEL)?)))?;
+    let cable = razer_ask(&h, mark, devices::RAZER_CABLE) == Some(1);
+    // A receiver for any mouse only knows its own name.
+    let name = h.name().filter(|n| !n.contains("HyperPolling")).map_or("Razer mouse".into(), |n| n.trim_end_matches(" Dongle").to_string());
+    Some(Device { ids: vec![path.into()], name, kind: Kind::Mouse, charge: devices::razer_charge(level, cable) })
+}
+fn razer_ask(h: &Hid, mark: u8, what: u8) -> Option<u8> {
+    let q = devices::razer_ask(mark, what);
+    if !unsafe { HidD_SetFeature(h.file, q.as_ptr() as *const _, q.len() as u32) } {
+        return None;
+    }
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(30));
+        let mut a = [0u8; 91];
+        if !unsafe { HidD_GetFeature(h.file, a.as_mut_ptr() as *mut _, a.len() as u32) } {
+            return None;
+        }
+        match devices::razer(&q, &a) {
+            devices::Razer::Says(v) => return Some(v),
+            devices::Razer::Busy => {}
+            devices::Razer::Nothing => return None,
+        }
+    }
+    None
+}
+
+/// Its receiver says at once when the headphones are off, so nothing has to be remembered.
+fn hyperx(paths: &[String]) -> Vec<Device> {
+    let one = |p: &String| {
+        let h = Hid::open(p, GENERIC_READ | GENERIC_WRITE).filter(|h| h.page >= 0xff00 && h.output >= 3)?;
+        let ask = |what| {
+            let mut q = vec![0u8; h.output];
+            q[..3].copy_from_slice(&[0x21, 0xbb, what]);
+            let end = Instant::now() + Duration::from_millis(500);
+            if !h.write(&q) {
+                return None;
+            }
+            loop {
+                let r = h.read(end.checked_duration_since(Instant::now())?)?;
+                if let Some(v) = devices::hyperx(what, &r) {
+                    return Some(v);
+                }
+            }
+        };
+        if ask(devices::HYPERX_OFF)? == 1 {
+            return None;
+        }
+        let level = ask(devices::HYPERX_LEVEL).filter(|l| *l <= 100)?;
+        let charging = ask(devices::HYPERX_CABLE) == Some(1);
+        Some(Device { ids: vec![p.clone()], name: "HyperX Cloud Alpha Wireless".into(), kind: Kind::Headphones, charge: Charge { level, rough: false, charging } })
+    };
+    paths.iter().filter(|p| ids(p) == Some((0x03f0, 0x098d))).filter_map(one).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,7 +436,7 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
-        let mut l = Logitech::default();
+        let mut l = Asked::default();
         for _ in 0..2 {
             let t = Instant::now();
             let all = read(Some(&mut l));

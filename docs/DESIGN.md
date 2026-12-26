@@ -127,18 +127,18 @@ goes back to where it was before Start.
 
 ## Batteries
 
-`platform/devices.rs` asks four places: Bluetooth, the Xbox driver (which only knows four steps), the reports PlayStation pads send
-anyway, and Logitech devices, which answer a question sent to them. It only ever reads. `core/devices.rs` understands the answers,
-puts them into one list and decides when a battery is low. All of this is looked at every five minutes and when Windows says that a
-device came or went, and only while the island is on the bar or its panel is open. A mouse that sleeps does not answer, so its last
-answer counts for three hours.
+`platform/devices.rs` asks several places: Bluetooth, the Xbox driver (which only knows four steps), the reports PlayStation pads
+send anyway, and Logitech devices, Razer mice and the HyperX Cloud Alpha Wireless, which answer a question sent to them. It only
+ever reads. `core/devices.rs` understands the answers, puts them into one list and decides when a battery is low. All of this is
+looked at every five minutes and when Windows says that a device came or went, and only while the island is on the bar or its
+panel is open. A mouse that sleeps does not answer, so its last answer counts for three hours.
 
 What is found is kept whole for the settings page, and `[batteries]` decides what of it the bar, the panel and the messages get:
 kinds that are switched off and devices hidden by their id are left out, names of one's own are put in. The warnings stay under
-`[alerts]`, where they were. With `listen_only` nothing is sent to any device, so those that only tell when asked (Logitech) are
-not there. Where only a few steps are known the level is said as a word, or with `steps_as_numbers` as a number with `~` before it:
-the same one the bar is drawn with. A percentage that was reported is always shown as it is. An Xbox pad over Bluetooth has one
-from Windows, and is then left out of what XInput lists.
+`[alerts]`, where they were. With `listen_only` nothing is sent to any device, so those that only tell when asked (Logitech,
+Razer, HyperX) are not there. Where only a few steps are known the level is said as a word, or with `steps_as_numbers` as a number
+with `~` before it: the same one the bar is drawn with. A percentage that was reported is always shown as it is. An Xbox pad over
+Bluetooth has one from Windows, and is then left out of what XInput lists.
 
 A DualSense says nothing about its battery over Bluetooth until a program like Steam switches it to its long reports. Smooth leaves
 that switch alone, because older games cannot read those.
