@@ -158,6 +158,51 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
+/// What came of asking Claude Code for its limits.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Report {
+    Limits(Plan),
+    /// It answered, but with no limits: not signed in with a plan, or too old to give them in this form.
+    Nothing,
+    /// It took the question for a conversation, which counts towards the limits. Never ask again.
+    Spent,
+}
+/// The answer of Claude Code to `/usage`, one JSON object per line. It may have been cut off.
+pub fn claude_report(jsonl: &str, seen: i64) -> Report {
+    let lines: Vec<Value> = jsonl.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let spent = |v: &Value| {
+        let more = |p: &str| v.pointer(p).and_then(Value::as_f64).is_some_and(|n| n > 0.0);
+        more("/num_turns") || more("/total_cost_usd") || more("/message/usage/output_tokens")
+    };
+    if lines.iter().any(spent) {
+        return Report::Spent;
+    }
+    let row = |l: &Value| {
+        let scope = l.get("scope").filter(|s| !s.is_null());
+        let label = match scope {
+            None => "",
+            // Of a limit on something it does not name, nobody could tell that it is not on everything.
+            Some(s) => ["/model/display_name", "/surface/display_name"].iter().find_map(|p| s.pointer(p)?.as_str()).filter(|n| !n.is_empty())?,
+        };
+        Some(Window {
+            label: label.into(),
+            used: num(l, &["percent"])?.clamp(0.0, 100.0) as f32,
+            resets_at: l.get("resets_at").and_then(moment).unwrap_or(0),
+            length: match l.get("group").and_then(Value::as_str) {
+                Some("session") => 5 * 3600,
+                Some("weekly") => 7 * DAY,
+                _ => 0,
+            },
+        })
+    };
+    let limits = lines.iter().rev().find_map(|v| v.pointer("/usage_report/rate_limits/limits")?.as_array());
+    let windows: Vec<_> = limits.into_iter().flatten().filter_map(row).collect();
+    match windows.is_empty() {
+        true => Report::Nothing,
+        false => Report::Limits(Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 }),
+    }
+}
+
 /// The last limits recorded in a Codex session file (one JSON object per line).
 pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
@@ -261,6 +306,46 @@ mod tests {
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
+    }
+    /// Shortened, but otherwise what Claude Code 2.1.358 prints.
+    const REPORT: &str = r#"{"type":"system","subtype":"init","claude_code_version":"2.1.358"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Current session: 32% used"}],"usage":{"input_tokens":0,"output_tokens":0}},"usage_report":{"session":{"total_cost_usd":0},"rate_limits":{"limits":[
+{"kind":"session","group":"session","percent":32,"resets_at":"1970-01-02T04:30:00+00:00","scope":null,"severity":"normal","is_active":false},
+{"kind":"weekly_all","group":"weekly","percent":41.5,"resets_at":"1970-01-05T07:00:00+00:00","scope":null},
+{"kind":"weekly_scoped","group":"weekly","percent":7,"resets_at":null,"scope":{"model":{"id":null,"display_name":"Opus"},"surface":null}},
+{"kind":"weekly_scoped","group":"weekly","percent":99,"resets_at":null,"scope":{"model":null}},
+{"kind":"new","percent":null}],"extra_usage":{}}}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":0,"total_cost_usd":0,"result":"Current session: 32% used"}"#;
+    fn report() -> String {
+        // One object is one line.
+        REPORT.replace("[\n", "[").replace(",\n", ",")
+    }
+    #[test]
+    fn reads_what_claude_code_reports() {
+        let Report::Limits(p) = claude_report(&report(), 9) else { panic!() };
+        assert_eq!((p.id.as_str(), p.maker.as_str(), p.seen), ("claude", "Claude", 9));
+        assert_eq!(p.windows[..2], [win(32.0, DAY + 16200, 5 * 3600), win(41.5, 4 * DAY + 25200, 7 * DAY)]);
+        assert_eq!((p.windows.len(), p.windows[2].label.as_str(), p.windows[2].used, p.windows[2].resets_at), (3, "Opus", 7.0, 0), "a limit on something without a name is left out");
+        // It is the account the status line tells about, and the newer of the two counts.
+        let line = claude(r#"{"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1}}}"#, 8).unwrap();
+        assert_eq!(merge(vec![line, p.clone()]), [p]);
+    }
+    #[test]
+    fn a_report_without_limits_is_nothing() {
+        for t in ["", "error: unknown option", r#"{"type":"result","num_turns":0,"total_cost_usd":0}"#, r#"{"usage_report":{"rate_limits":null}}"#, r#"{"usage_report":{"rate_limits":{"limits":[]}}}"#]
+        {
+            assert_eq!(claude_report(t, 0), Report::Nothing, "{t}");
+        }
+    }
+    #[test]
+    fn notices_when_asking_was_not_free() {
+        let r = report();
+        for (was, is) in [("\"num_turns\":0", "\"num_turns\":1"), ("0,\"result\"", "0.02,\"result\""), ("\"output_tokens\":0", "\"output_tokens\":3")] {
+            assert!(r.contains(was));
+            assert_eq!(claude_report(&r.replace(was, is), 0), Report::Spent, "{is}");
+        }
+        // Even if it was stopped before the end.
+        assert_eq!(claude_report("{\"type\":\"assistant\",\"message\":{\"usage\":{\"output_tokens\":3}}}\n{\"type\":\"res", 0), Report::Spent);
     }
     #[test]
     fn reads_the_last_codex_line() {

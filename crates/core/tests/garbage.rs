@@ -93,6 +93,17 @@ fn plan_limits() {
     });
     feed(
         &[
+            r#"{"type":"assistant","message":{"usage":{"output_tokens":0}},"usage_report":{"rate_limits":{"limits":[{"group":"session","percent":32,"resets_at":"2026-12-26T04:30:00+00:00","scope":null},{"group":"weekly","percent":7,"resets_at":"2026-12-30T07:00:00.5Z","scope":{"model":{"display_name":"Opus"}}}]}}}
+{"type":"result","num_turns":0,"total_cost_usd":0}"#,
+        ],
+        |t| {
+            if let usage::Report::Limits(p) = usage::claude_report(t, 1_782_290_000) {
+                look(p)
+            }
+        },
+    );
+    feed(
+        &[
             r#"{"displayName":"Work","driver":"cursor","instanceId":"cursor_work","enabled":true,"usageLimits":{"checkedAt":"2026-12-24T21:05:33.309Z","windows":[{"label":"Overall","usedPercent":66.6,"resetsAt":"2027-01-16T12:10:54.000Z","windowDurationMins":44640}],"resetCredits":{"availableCount":1}}}"#,
             r#"[{"name":"Budget","windows":[{"label":"Tokens","used":40,"of":200,"resets_at":"2027-02-01T00:00:00+02:00","minutes":43200}]}]"#,
         ],
