@@ -100,6 +100,14 @@ impl App {
                 self.st.drafts.insert(Field::Folder, t);
                 self.set_field(Some(Field::Folder));
             }
+            Act::NameDevice(ids) => {
+                let t = TextBox::new(self.st.cfg.batteries.name_of(&ids).unwrap_or(""));
+                // What is being written in another row counts first.
+                self.set_field(None);
+                self.st.naming = ids.first().cloned();
+                self.st.drafts.insert(Field::DeviceName, t);
+                self.set_field(Some(Field::DeviceName));
+            }
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
@@ -613,7 +621,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::DeviceName => self.set_field(None),
             Field::Folder => self.set_field(Some(Field::Search)),
         }
     }
@@ -638,6 +646,11 @@ impl App {
                 } else {
                     self.say(tr("There is already a folder with this name"), &t);
                 }
+            }
+            Field::DeviceName => {
+                let Some(id) = self.st.naming.take() else { return };
+                let ids = self.st.seen.iter().find(|d| d.ids.contains(&id)).map_or(vec![id], |d| d.ids.clone());
+                self.set(|c| c.batteries.rename(&ids, &t));
             }
             _ => {}
         }

@@ -773,6 +773,11 @@ impl App {
                         self.set_field(Some(Field::Search));
                     }
                     _ if self.panel() == Some(&What::Start) && crate::views::start::opened(&self.st).is_some() => self.act(Act::Folder(None), self.keyboard()),
+                    Some(Field::DeviceName) => {
+                        // The old name stays.
+                        self.st.naming = None;
+                        self.set_field(None);
+                    }
                     _ => self.close(true),
                 }
                 return;

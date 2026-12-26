@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{span, Date, DAY};
+use smooth_core::devices::Device;
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -12,6 +13,8 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
+/// The room one battery takes in its panel.
+const DEVICE: f32 = 72.0;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
@@ -32,6 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Batteries => (330.0, (PAD * 2.0 + 34.0 + st.devices.len().max(2) as f32 * DEVICE + 40.0).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -129,6 +133,16 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             a.cut_top(6.0);
             ui.button(a.cut_top(34.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+        }
+        Island::Batteries => {
+            title(ui, &mut a, tr("Batteries"), "");
+            a.cut_top(4.0);
+            ui.button(a.cut_bottom(34.0), None, tr("Bluetooth settings"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+            a.cut_bottom(6.0);
+            if st.devices.is_empty() {
+                return ui.empty(a, g::HEADPHONES, tr("Nothing connected"), tr("Switch on a controller or headphones"));
+            }
+            ui.out.body = Some((a, st.devices.len() as f32 * DEVICE));
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
@@ -282,6 +296,27 @@ fn plans_height(st: &State) -> f32 {
     plans(st).map(|p| plan_height(p, utc(st))).sum()
 }
 
+fn device(ui: &mut Ui, r: Rect, d: &Device) {
+    let c = ui.c;
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    ui.p.icon(device_glyph(d.kind), rect(q.x, q.y, 24.0, 20.0), 16.0, c.dim);
+    let mut t = q.cut_top(20.0);
+    t.cut_left(30.0);
+    let left = charge(ui.st, &d.charge);
+    let w = ui.p.measure(&left, 13.0, 600) + 4.0;
+    ui.right(&left, t.cut_right(w), 13.0, 600, if d.charge.low() { charge_color(&c, &d.charge) } else { c.text });
+    if d.charge.charging {
+        ui.p.icon(g::BOLT, t.cut_right(18.0), 12.0, c.good);
+    }
+    ui.text(&d.name, t, 13.0, 600, c.text);
+    if let Some(why) = about(ui.st, &d.charge) {
+        ui.spot(r, &format!("{}, {left}", d.name), 16.0, Act::None).tip = Some(why.into());
+    }
+    let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
+    ui.p.fill(b, 3.5, c.track);
+    ui.p.fill(rect(b.x, b.y, (b.w * d.charge.level as f32 / 100.0).max(7.0), b.h), 3.5, charge_color(&c, &d.charge));
+}
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
@@ -534,6 +569,10 @@ pub fn body(ui: &mut Ui, w: &What) {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
         }
+        return;
+    }
+    if *w == What::Widget(Island::Batteries) {
+        st.devices.iter().for_each(|d| device(ui, a.cut_top(DEVICE).inset(0.0, 4.0), d));
         return;
     }
     if *w != What::Widget(Island::Wallpaper) {

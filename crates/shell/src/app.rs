@@ -13,6 +13,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::devices::{self as gear, Wanted};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -23,7 +24,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, devices, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -125,6 +126,7 @@ pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
+    pub devices: Sender<devices::Cmd>,
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
@@ -141,6 +143,13 @@ pub struct Run {
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+}
+
+/// The sound Windows has for a message.
+fn chime() {
+    unsafe {
+        let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+    }
 }
 
 pub struct App {
@@ -163,6 +172,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
+    /// Whether they are being watched, and which of them were spoken about.
+    batteries: (bool, smooth_core::devices::Warner),
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
     /// Where it is, on which input window.
@@ -250,12 +261,14 @@ impl App {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
+            devices: devices::start(link.post(Msg::Devices)),
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
+        let _ = to.devices.send(devices::Cmd::ListenOnly(st.cfg.batteries.listen_only));
         let mut a = App {
             gfx,
             st,
@@ -274,6 +287,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
+            batteries: (false, Default::default()),
             hover: None,
             pointer: None,
             last: (0, 0),
@@ -404,6 +418,12 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        // A low battery that could not be mentioned: whatever ends the quiet wakes the loop, so nothing has
+        // to watch for it. And the pill says one thing at a time.
+        let free = self.st.toast.as_ref().is_none_or(|t| t.until <= Instant::now());
+        if self.batteries.0 && self.batteries.1.waiting() && free && self.may_say() {
+            self.battery_news();
+        }
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -482,6 +502,12 @@ impl App {
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        // Also behind a game: that is when a controller runs out.
+        let batteries = widget == Some(Island::Batteries) || self.st.cfg.bar.order.contains(&Island::Batteries);
+        if batteries != self.batteries.0 {
+            self.batteries.0 = batteries;
+            let _ = self.to.devices.send(devices::Cmd::Watch(batteries));
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
@@ -889,6 +915,11 @@ impl App {
                     st.net = n;
                     self.dirty |= topic::NET;
                 }
+            }
+            Msg::Devices(v) => {
+                (st.devices, st.seen) = (st.cfg.batteries.wanted(&v), v);
+                self.dirty |= topic::DEVICES;
+                self.battery_news();
             }
             Msg::Screens(v) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
@@ -1573,6 +1604,9 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Batteries) => {
+                let _ = self.to.devices.send(devices::Cmd::Look);
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1704,6 +1738,28 @@ impl App {
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
+    }
+    /// Whether the pill would be seen saying something of our own.
+    fn may_say(&self) -> bool {
+        !self.game && self.st.cfg.alerts.in_pill && !self.quiet()
+    }
+    /// Speak up about batteries: nearly empty, full, or switched on just now.
+    fn battery_news(&mut self) {
+        let a = &self.st.cfg.alerts;
+        let want = Wanted { low: a.battery_low, full: a.battery_full, here: a.battery_on };
+        let aloud = self.may_say();
+        // The pill has room for one. Another low battery comes after it, the rest the island shows.
+        let Some((n, d)) = self.batteries.1.news(&self.st.devices, want, aloud).first().map(|(n, d)| (*n, (*d).clone())) else { return };
+        let left = d.charge.says(self.st.cfg.batteries.steps_as_numbers);
+        let text = match n {
+            gear::News::Low => format!("{}: {left}", tr("Battery is running low")),
+            gear::News::Full => tr("Fully charged").into(),
+            gear::News::Here => format!("{}, {left}", tr("Connected")),
+        };
+        self.say(&d.name, &text);
+        if self.st.cfg.batteries.sound {
+            chime();
+        }
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
@@ -1919,9 +1975,7 @@ impl App {
 
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
-        unsafe {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
-        }
+        chime();
         let len = smooth_core::date::exact(t.total);
         self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
         self.dirty |= topic::TIMER;
@@ -1983,6 +2037,16 @@ impl App {
         }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
+        }
+        if was.batteries != now.batteries {
+            if was.batteries.listen_only != now.batteries.listen_only {
+                let _ = self.to.devices.send(devices::Cmd::ListenOnly(now.batteries.listen_only));
+            }
+            self.st.devices = now.batteries.wanted(&self.st.seen);
+            self.batteries.1.start_over();
+            if self.batteries.0 {
+                self.battery_news();
+            }
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
