@@ -56,9 +56,24 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
         .collect()
 }
 
+/// Some programs leave two shortcuts to the same thing in the Start menu. The one with a name of its own is kept, as
+/// that is what the windows of the program go by. Anything that differs, if only in its arguments, is another app.
+fn once(v: Vec<(App, String)>) -> Vec<(App, String)> {
+    let mut out: Vec<(App, String)> = vec![];
+    for x in v {
+        let same = |o: &&mut (App, String)| !x.0.target.is_empty() && o.0.name == x.0.name && o.0.target.eq_ignore_ascii_case(&x.0.target) && o.1 == x.1;
+        match out.iter_mut().find(same) {
+            Some(o) if o.0.id.contains('\\') && !x.0.id.contains('\\') => *o = x,
+            Some(_) => {}
+            None => out.push(x),
+        }
+    }
+    out
+}
+
 /// Everything in the Start menu's app list.
 pub fn installed() -> Vec<App> {
-    let read = || -> Result<Vec<(App, bool)>> {
+    let read = || -> Result<Vec<(App, String)>> {
         unsafe {
             let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
             let list: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
@@ -79,12 +94,12 @@ pub fn installed() -> Vec<App> {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
                 }
-                out.push((a, !get(&PKEY_Link_Arguments).is_empty()));
+                out.push((a, get(&PKEY_Link_Arguments)));
             }
             Ok(out)
         }
     };
-    let mut v = own_targets(read().unwrap_or_default());
+    let mut v = own_targets(once(read().unwrap_or_default()).into_iter().map(|(a, args)| (a, !args.is_empty())).collect());
     // Manuals and web links next to programs only get in the way.
     v.retain(|a| {
         let t = a.target.to_lowercase();
@@ -515,6 +530,17 @@ mod tests {
         let cmd = format!("{}\\system32\\cmd.exe", std::env::var("SystemRoot").unwrap());
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
+    }
+    #[test]
+    fn two_shortcuts_to_the_same_thing_are_one_app() {
+        let a = |id: &str, name: &str, target: &str, args: &str| (App { id: id.into(), name: name.into(), target: target.into(), ..Default::default() }, args.to_string());
+        let ids = |v| once(v).into_iter().map(|a| a.0.id).collect::<Vec<_>>();
+        let (path, own) = (a(r"{7C5A}\Notes\notes.exe", "Notes", r"C:\Notes\Notes.exe", ""), a("Notes.Main", "Notes", r"C:\Notes\notes.exe", ""));
+        assert_eq!(ids(vec![path.clone(), own.clone()]), ["Notes.Main"]);
+        assert_eq!(ids(vec![own.clone(), path]), ["Notes.Main"]);
+        // The same name is not enough: another program, other arguments, or packages, which have no target.
+        let other = [a("x86", "Notes", r"C:\Notes (x86)\notes.exe", ""), a("safe", "Notes", r"C:\Notes\notes.exe", "--safe"), a("P!App", "Notes", "", ""), a("Q!App", "Notes", "", "")];
+        assert_eq!(ids([own].into_iter().chain(other).collect()), ["Notes.Main", "x86", "safe", "P!App", "Q!App"]);
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {

@@ -6,6 +6,7 @@ pub mod config;
 pub mod date;
 pub mod edit;
 pub mod feeds;
+pub mod hello;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
@@ -17,6 +18,7 @@ pub mod stash;
 pub mod store;
 pub mod tasks;
 pub mod toast;
+pub mod tray_memory;
 pub mod tray_menu;
 pub mod usage;
 

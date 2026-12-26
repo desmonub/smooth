@@ -36,6 +36,8 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
+    /// The mark of a scrolled list, held at a point so far down it.
+    Scroll(Slot, f32),
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
@@ -166,6 +168,13 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
             }
+            Grab::Scroll(slot, hold) => {
+                let (slot, hold) = (*slot, *hold);
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                    let what = s.what.clone();
+                    s.page.drag(cx, &what, y - s.rect.y, hold)
+                });
+            }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
                 let i = *i;
@@ -222,6 +231,9 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        if let (Some((_, slot, _)), Some((x, y))) = (hit, at) {
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.near(cx, Some((x - s.rect.x, y - s.rect.y))));
+        }
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
@@ -232,7 +244,7 @@ impl App {
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None).and_then(|_| s.page.near(cx, None)));
                 if let Slot::Bar(i) = slot {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
@@ -349,6 +361,13 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        if place == Some(Place::Mark) {
+            if let (Button::Left, Some(hold)) = (button, self.screens[n].surface(slot).and_then(|s| s.page.hold(y - s.rect.y))) {
+                win::capture(Some(h));
+                self.grab = Grab::Scroll(slot, hold);
+            }
+            return;
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -502,7 +521,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Scroll(..) => {}
         }
     }
 

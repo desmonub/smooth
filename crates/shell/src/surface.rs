@@ -9,6 +9,7 @@ use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
+use smooth_core::layout::{scroll_at, scroll_mark};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,9 @@ pub struct Cx<'a> {
 const TILE: f32 = 480.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
+/// How wide the mark of a scrolled list is and how wide while it is pointed at; how far in from the
+/// edge of the list it can be taken hold of, and how far past it.
+const MARK: (f32, f32, f32, f32) = (3.0, 6.0, 8.0, 4.0);
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -42,6 +46,8 @@ pub fn px(r: Rect, k: f32) -> Rect {
 pub enum Place {
     Chrome(usize),
     Body(usize),
+    /// The mark that shows how far the list is scrolled.
+    Mark,
 }
 
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
@@ -53,7 +59,9 @@ struct Body {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
-    thumb: SpriteVisual,
+    thumb: Frame,
+    /// The pointer is in the list, or even on the mark.
+    near: Option<bool>,
     area: Rect,
     total: f32,
     scroll: f32,
@@ -73,12 +81,10 @@ impl Body {
         clip.Children()?.InsertAtTop(&scroller)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
-        let thumb = c.CreateSpriteVisual()?;
-        thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
-        thumb.SetOpacity(0.0)?;
-        clip.Children()?.InsertAtTop(&thumb)?;
+        let thumb = Frame::new(cx.gfx, (a.w, a.h), 0.0, cx.st.pal.faint)?;
+        clip.Children()?.InsertAtTop(&thumb.visual)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, near: None, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -172,10 +178,27 @@ impl Body {
     }
     /// Put the mark on the right edge where the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
-        let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
-        let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
-        self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
-        glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
+        let (y, h) = scroll_mark(self.area.h, self.total, self.scroll);
+        let w = if self.near == Some(true) { MARK.1 } else { MARK.0 };
+        self.thumb.place(rect(((self.area.w - 1.0 - w) * k).round(), y * k, (w * k).round(), h * k), w / 2.0 * k, spring)
+    }
+    /// Where the mark can be taken hold of, on the page.
+    fn grip(&self) -> Option<Rect> {
+        let (y, h) = scroll_mark(self.area.h, self.total, self.scroll);
+        (self.limit() > 0.0).then(|| rect(self.area.right() - MARK.2, self.area.y + y, MARK.2 + MARK.3, h))
+    }
+    /// The mark stays for as long as the pointer is in the list, and grows under it.
+    fn approach(&mut self, cx: &Cx, near: Option<bool>) -> Result<()> {
+        let near = near.filter(|_| self.limit() > 0.0);
+        let was = std::mem::replace(&mut self.near, near);
+        if was == near {
+            return Ok(());
+        }
+        if was.is_some() != near.is_some() {
+            let (to, wait) = if near.is_some() { (1.0, 0) } else { (0.0, 300) };
+            fade(&self.thumb.visual, None, to, cx.motion.content_in(), Duration::from_millis(wait))?;
+        }
+        self.mark(cx.scale, cx.motion.feedback())
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -185,14 +208,17 @@ impl Body {
         self.scroll = to;
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.near.is_some() {
+            return Ok(());
+        }
+        // Show for a moment where we are.
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
-        self.thumb.StartAnimation(h!("Opacity"), &a)
+        self.thumb.visual.StartAnimation(h!("Opacity"), &a)
     }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
@@ -327,6 +353,7 @@ impl Page {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
+                        b.approach(cx, old.near)?;
                     }
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
@@ -578,6 +605,7 @@ impl Page {
         let frame = match p {
             Place::Chrome(_) => self.hover.as_ref(),
             Place::Body(_) => self.body.as_ref().map(|b| &b.hover),
+            Place::Mark => None,
         };
         if let Some(f) = frame {
             let (by, on) = if at.is_some() { (2.0 * k, cx.motion.feedback()) } else { (0.0, cx.motion.bounce()) };
@@ -609,6 +637,9 @@ impl Page {
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
+        if self.body.as_ref().and_then(Body::grip).is_some_and(|g| g.contains(x, y)) {
+            return Some(Place::Mark);
+        }
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {
             let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);
             return b.out.spots.iter().rposition(|s| s.r.contains(bx, by)).map(Place::Body);
@@ -619,6 +650,7 @@ impl Page {
         match p {
             Place::Chrome(i) => self.out.spots.get(i),
             Place::Body(i) => self.body.as_ref()?.out.spots.get(i),
+            Place::Mark => None,
         }
     }
     /// Where a spot is on the page, scrolling included.
@@ -686,7 +718,7 @@ impl Page {
                     done[1] = true;
                 }
             }
-            None => {}
+            _ => {}
         }
         if let Some(f) = self.hover.as_ref().filter(|_| !done[0]) {
             f.hide(time)?;
@@ -695,6 +727,16 @@ impl Page {
             b.hover.hide(time)?;
         }
         Ok(())
+    }
+    /// The pointer is at a point of the page, or has left it. The mark of a list minds the pointer
+    /// anywhere in the list, between places too.
+    pub fn near(&mut self, cx: &Cx, at: Option<(f32, f32)>) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let near = at.and_then(|(x, y)| {
+            let on = b.grip().is_some_and(|g| g.contains(x, y));
+            (on || b.area.contains(x, y)).then_some(on)
+        });
+        b.approach(cx, near)
     }
 
     /// The frame that shows where the keyboard is.
@@ -727,6 +769,7 @@ impl Page {
                 b.focus.as_ref().unwrap().go(px(r, k), q * k, None, Duration::ZERO)?;
                 b.show(cx, w, r)
             }
+            Place::Mark => Ok(()),
         }
     }
 
@@ -743,6 +786,19 @@ impl Page {
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
             Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
             None => Ok(false),
+        }
+    }
+
+    /// How far down the mark a point of the page is.
+    pub fn hold(&self, y: f32) -> Option<f32> {
+        let b = self.body.as_ref()?;
+        Some(y - b.grip()?.y)
+    }
+    /// The mark is dragged by the point `hold` of it to `y` on the page. The list stays under the hand, without a spring.
+    pub fn drag(&mut self, cx: &Cx, w: &What, y: f32, hold: f32) -> Result<()> {
+        match &mut self.body {
+            Some(b) => b.go(cx, w, scroll_at(b.area.h, b.total, y - b.area.y - hold), None),
+            None => Ok(()),
         }
     }
 
@@ -854,6 +910,8 @@ impl Surface {
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll)?;
+            // The pointer has not moved, so the mark stays as it was.
+            b.approach(cx, old.near)?;
         }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
