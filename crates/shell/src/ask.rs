@@ -17,6 +17,8 @@ type Version = [u32; 3];
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds between two questions, and the age at which numbers are worth a new one.
 const AGAIN: i64 = 600;
+/// The same for numbers that only a warning needs. The Claude app and the website use the limits too, and leave no trace here.
+const WATCH: i64 = 1800;
 
 /// How the last question went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,15 +56,16 @@ static MEMORY: Mutex<Memory> = Mutex::new(Memory::NEW);
 
 impl Memory {
     const NEW: Memory = Memory { at: None, outcome: Outcome::None, plan: None };
-    /// Whether to ask now. `seen`: how old the newest numbers are, whoever they come from. `used`: whether Claude Code did anything since then.
-    fn due(&self, now: i64, seen: Option<i64>, who: Audience, used: impl Fn(i64) -> bool) -> bool {
-        let fresh = |t: Option<i64>| t.is_some_and(|t| (0..AGAIN).contains(&(now - t)));
-        if self.outcome == Outcome::Spent || fresh(self.at) || fresh(seen) {
+    /// Whether to ask now. `seen`: how old the newest numbers are, whoever they come from. `warn`: whether the user wants
+    /// to hear of a limit that is nearly used up. `used`: whether Claude Code did anything since then.
+    fn due(&self, now: i64, seen: Option<i64>, who: Audience, warn: bool, used: impl Fn(i64) -> bool) -> bool {
+        let within = |time: i64| [self.at, seen].into_iter().flatten().any(|t| (0..time).contains(&(now - t)));
+        if self.outcome == Outcome::Spent || within(AGAIN) {
             return false;
         }
         match who {
             Audience::Nobody => false,
-            Audience::Bar => used(self.at.unwrap_or(0)),
+            Audience::Bar => warn && !within(WATCH) || used(self.at.unwrap_or(0)),
             Audience::Panel => true,
         }
     }
@@ -92,11 +95,11 @@ pub fn forget_failure() {
     }
 }
 /// Ask if it is time to, which takes a moment. `true` if there is something new to tell.
-pub fn claude(seen: Option<i64>, who: Audience) -> bool {
+pub fn claude(seen: Option<i64>, who: Audience, warn: bool) -> bool {
     {
         let mut m = MEMORY.lock().unwrap();
         let now = util::now();
-        if !m.due(now, seen, who, used_since) {
+        if !m.due(now, seen, who, warn, used_since) {
             return false;
         }
         // Nobody else asks while this one waits for the answer.
@@ -172,18 +175,28 @@ mod tests {
         let (used, idle) = (|_: i64| true, |_: i64| false);
         let m = |at, outcome| Memory { at, outcome, plan: None };
         let new = m(None, Outcome::None);
-        assert!(new.due(5000, None, Audience::Bar, used) && new.due(5000, Some(4000), Audience::Panel, idle));
-        assert!(!new.due(5000, None, Audience::Nobody, used), "nobody sees it");
-        assert!(!new.due(5000, None, Audience::Bar, idle), "nothing can have changed");
-        assert!(!new.due(5000, Some(4500), Audience::Panel, used), "the status line or T3 Code has just told");
+        assert!(new.due(5000, None, Audience::Bar, false, used) && new.due(5000, Some(4000), Audience::Panel, false, idle));
+        assert!(!new.due(5000, None, Audience::Nobody, false, used), "nobody sees it");
+        assert!(!new.due(5000, None, Audience::Bar, false, idle), "nothing can have changed");
+        assert!(!new.due(5000, Some(4500), Audience::Panel, false, used), "the status line or T3 Code has just told");
         // A failure waits as long as an answer does.
         for o in [Outcome::Limits, Outcome::Missing, Outcome::Silent, Outcome::Nothing] {
-            assert!(!m(Some(4500), o).due(5000, None, Audience::Panel, used) && m(Some(4400), o).due(5000, None, Audience::Panel, used), "{o:?}");
+            assert!(!m(Some(4500), o).due(5000, None, Audience::Panel, false, used) && m(Some(4400), o).due(5000, None, Audience::Panel, false, used), "{o:?}");
         }
         // The clock was set back.
-        assert!(m(Some(9000), Outcome::Limits).due(5000, Some(9000), Audience::Panel, used));
-        assert!(m(Some(4000), Outcome::Limits).due(5000, None, Audience::Bar, |t| t == 4000), "used since the last question");
-        assert!(!m(Some(0), Outcome::Spent).due(1 << 40, None, Audience::Panel, used), "never again");
+        assert!(m(Some(9000), Outcome::Limits).due(5000, Some(9000), Audience::Panel, false, used));
+        assert!(m(Some(4000), Outcome::Limits).due(5000, None, Audience::Bar, false, |t| t == 4000), "used since the last question");
+        assert!(!m(Some(0), Outcome::Spent).due(1 << 40, None, Audience::Panel, false, used), "never again");
+    }
+    #[test]
+    fn looks_now_and_then_for_whoever_wants_a_warning() {
+        let due = |at, seen, who, warn| Memory { at, outcome: Outcome::Limits, plan: None }.due(5000, seen, who, warn, |_| false);
+        assert!(due(Some(3200), None, Audience::Bar, true) && !due(Some(3201), None, Audience::Bar, true), "every half hour");
+        assert!(!due(Some(3200), None, Audience::Bar, false), "nobody wants to know");
+        assert!(!due(Some(3200), None, Audience::Nobody, true), "a game or a full screen window is in front");
+        assert!(!due(Some(3200), Some(4000), Audience::Bar, true), "somebody else has told in the meantime");
+        assert!(due(None, None, Audience::Bar, true) && due(Some(9000), None, Audience::Bar, true), "never asked, and the clock set back");
+        assert!(!Memory { at: Some(0), outcome: Outcome::Spent, plan: None }.due(5000, None, Audience::Bar, true, |_| true), "never again");
     }
     #[test]
     fn takes_the_newest_program_that_knows_the_question() {
@@ -205,7 +218,7 @@ mod tests {
     fn ask_three_times(exe: &Path, dir: &Path) -> (Memory, usize) {
         let mut m = Memory::NEW;
         for now in [10_000, 20_000, 30_000] {
-            if m.due(now, None, Audience::Panel, |_| true) {
+            if m.due(now, None, Audience::Panel, false, |_| true) {
                 m.at = Some(now);
                 m.heard(question(exe, dir, PATIENCE));
             }
