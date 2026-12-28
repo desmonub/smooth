@@ -350,6 +350,7 @@ struct Razer(HashMap<String, (Device, Instant)>);
 impl Razer {
     fn read(&mut self, paths: &[String]) -> Vec<Device> {
         self.0.retain(|p, d| paths.contains(p) && d.1.elapsed() < ASLEEP);
+        let mut awake = vec![];
         for p in paths {
             // Mice have the low numbers. Of their several parts only the first one takes questions.
             if !matches!(ids(p), Some((0x1532, 0..=0xff))) || !p.contains("&mi_00") {
@@ -357,18 +358,35 @@ impl Razer {
             }
             if let Some(d) = razer(p) {
                 self.0.insert(p.clone(), (d, Instant::now()));
+                awake.push(p);
             }
         }
-        self.0.values().map(|d| d.0.clone()).collect()
+        self.told(&awake)
+    }
+    /// A mouse on its cable no longer talks to its receiver. What is remembered from there, without a name, is the same
+    /// mouse: it is told once, and carries on from the right number when the cable goes.
+    fn told(&mut self, awake: &[&String]) -> Vec<Device> {
+        let cable = awake.iter().filter_map(|p| self.0.get(*p)).find(|d| d.0.charge.charging && d.0.name != NAMELESS).map(|d| d.0.clone());
+        let Some(mut cable) = cable else { return self.0.values().map(|d| d.0.clone()).collect() };
+        for (p, (d, at)) in self.0.iter_mut().filter(|(p, d)| d.0.name == NAMELESS && !awake.contains(p)) {
+            d.charge = Charge { charging: false, ..cable.charge };
+            *at = Instant::now();
+            cable.ids.push(p.clone());
+        }
+        let others = self.0.values().map(|d| &d.0).filter(|d| !d.ids.iter().any(|i| cable.ids.contains(i)));
+        let mut all: Vec<_> = others.cloned().collect();
+        all.push(cable);
+        all
     }
 }
+/// What a mouse is called whose receiver, made for any mouse, only knows its own name.
+const NAMELESS: &str = "Razer mouse";
 fn razer(path: &str) -> Option<Device> {
     // Windows keeps mice to itself, but questions need no right to read.
     let h = Hid::open(path, GENERIC_ACCESS_RIGHTS(0)).filter(|h| h.feature == 91)?;
     let (mark, level) = [0x1f, 0x3f, 0xff].into_iter().find_map(|m| Some((m, razer_ask(&h, m, devices::RAZER_LEVEL)?)))?;
     let cable = razer_ask(&h, mark, devices::RAZER_CABLE) == Some(1);
-    // A receiver for any mouse only knows its own name.
-    let name = h.name().filter(|n| !n.contains("HyperPolling")).map_or("Razer mouse".into(), |n| n.trim_end_matches(" Dongle").to_string());
+    let name = h.name().filter(|n| !n.contains("HyperPolling")).map_or(NAMELESS.into(), |n| n.trim_end_matches(" Dongle").to_string());
     Some(Device { ids: vec![path.into()], name, kind: Kind::Mouse, charge: devices::razer_charge(level, cable) })
 }
 fn razer_ask(h: &Hid, mark: u8, what: u8) -> Option<u8> {
@@ -428,6 +446,23 @@ mod tests {
         assert_eq!(ids(r"\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#8&1&0&0000#{4d1e55b2}"), Some((0x054c, 0x0ce6)));
         assert_eq!(ids(r"\\?\hid#converteddevice&col01#5&1"), None);
         assert_eq!(ids("vid_04"), None);
+    }
+    #[test]
+    fn a_mouse_on_its_cable_is_one_mouse() {
+        let mouse = |id: &str, name: &str, level, charging| {
+            (id.to_string(), (Device { ids: vec![id.into()], name: name.into(), kind: Kind::Mouse, charge: Charge { level, rough: false, charging } }, Instant::now()))
+        };
+        let (cable, air) = ("cable".to_string(), "air".to_string());
+        let mut r = Razer([mouse("cable", "Cobra", 60, true), mouse("air", NAMELESS, 40, false)].into());
+        let v = r.told(&[&cable]);
+        assert_eq!(v.iter().map(|d| (d.name.as_str(), d.charge.level, d.charge.charging)).collect::<Vec<_>>(), [("Cobra", 60, true)]);
+        assert_eq!(v[0].ids, ["cable", "air"], "hidden or renamed under one of them, it stays so");
+        // Unplugged, and still asleep.
+        r.0.remove("cable");
+        assert_eq!(r.told(&[]).iter().map(|d| (d.charge.level, d.charge.charging)).collect::<Vec<_>>(), [(60, false)]);
+        // One that answers over the air is another mouse.
+        let mut r = Razer([mouse("cable", "Cobra", 60, true), mouse("air", NAMELESS, 40, false)].into());
+        assert_eq!(r.told(&[&cable, &air]).len(), 2);
     }
     /// Shows what is found on this computer: `cargo test -p smooth-platform batteries -- --ignored --nocapture`.
     #[test]
