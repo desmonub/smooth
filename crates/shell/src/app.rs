@@ -486,13 +486,9 @@ impl App {
         crate::uia::publish(self);
     }
 
-    /// Whether anybody can see the bar.
-    fn bar_shows(&self) -> bool {
-        self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here)
-    }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        let bar = self.bar_shows();
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
@@ -678,9 +674,10 @@ impl App {
                 }
             }
             Tick::Limits => {
+                let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
                 let who = match self.panel() {
                     Some(What::Widget(Island::Ai) | What::Settings(Page::Ai)) => Audience::Panel,
-                    _ if self.bar_shows() && self.st.cfg.bar.order.contains(&Island::Ai) => Audience::Bar,
+                    _ if bar && self.st.cfg.bar.order.contains(&Island::Ai) => Audience::Bar,
                     _ => Audience::Nobody,
                 };
                 jobs::limits(&self.link, &self.st.cfg.ai, who);
