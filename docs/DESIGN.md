@@ -228,7 +228,8 @@ It asks when the numbers are older than ten minutes, whoever they came from, and
 Claude Code must also have written to a conversation since the last time. The website and other computers use the same limits and Smooth does not see that. So
 opening the panel is reason enough by itself, and whoever wants to be told about limits has them looked up every half hour while the bar is on show.
 Nothing waits for the answer. After 30 seconds the program is ended with everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
-Choosing *Off* for Claude switches this off as well.
+Choosing *Off* for Claude switches this off as well. The one that comes with the Claude app is found too, but signing in to the app does not
+sign it in.
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for

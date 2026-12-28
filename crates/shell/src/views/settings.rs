@@ -395,9 +395,9 @@ fn rows(l: &mut List, p: Page) {
                 Outcome::Missing => tr("Claude Code was not found on this computer"),
                 Outcome::Old => tr("Your Claude Code is too old for this. Please update it"),
                 Outcome::Silent => tr("Claude Code did not answer. Smooth will try again"),
-                Outcome::Nothing => tr("It named no limits. Is it up to date and signed in with a plan?"),
+                Outcome::Nothing => tr("It named no limits. Is it up to date and signed in with a plan, apart from the Claude app?"),
                 Outcome::Spent => tr("Stopped until Smooth restarts, as asking was not free"),
-                Outcome::None | Outcome::Limits => tr("Works in VS Code too. Starts it for a moment and costs nothing from the limit"),
+                Outcome::None | Outcome::Limits => tr("Also the one in the Claude app or VS Code. It costs nothing from the limit"),
             };
             l.toggle(tr("Ask Claude Code for its limits"), sub, cfg.ai.claude && cfg.ai.ask, |c| {
                 c.ai.ask = !(c.ai.claude && c.ai.ask);

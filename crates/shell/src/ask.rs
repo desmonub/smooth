@@ -147,7 +147,7 @@ fn version(s: &str) -> Option<Version> {
     let mut n = s.split('.').map(|n| n.trim().parse().ok());
     Some([n.next()??, n.next()??, n.next()??])
 }
-/// Where it may be: installed by itself, by npm, and inside the extension for VS Code and whatever is made from that.
+/// Where it may be: installed by itself, by npm, inside the extension for VS Code and whatever is made from that, and next to the Claude app.
 fn places() -> Vec<PathBuf> {
     let var = |v: &str| std::env::var_os(v).map(PathBuf::from).filter(|p| p.is_absolute());
     let home = var("USERPROFILE");
@@ -161,6 +161,15 @@ fn places() -> Vec<PathBuf> {
     let named = |p: &Path, start: &str| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(start));
     for editor in home.into_iter().flat_map(list).filter(|p| named(p, ".")) {
         all.extend(list(editor.join("extensions")).filter(|p| named(p, "anthropic.claude-code-")).map(|p| p.join(r"resources\native-binary\claude.exe")));
+    }
+    // The Claude app brings one of its own, in a folder for its version and there perhaps in one more.
+    let editions = var("LOCALAPPDATA").into_iter().flat_map(|l| {
+        let packages = list(l.join("Packages")).filter(|p| named(p, "Claude_")).map(|p| p.join(r"LocalCache\Roaming\Claude"));
+        list(l.join("Claude-Data")).chain(packages).collect::<Vec<_>>()
+    });
+    for version in editions.chain(var("APPDATA").map(|d| d.join("Claude"))).flat_map(|d| list(d.join("claude-code"))) {
+        all.extend(list(version.clone()).map(|d| d.join("claude.exe")));
+        all.push(version.join("claude.exe"));
     }
     all.retain(|p| p.is_file());
     all

@@ -166,8 +166,8 @@ Login codes are found by looking at notifications on your computer, stay there, 
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
 leaves out what password managers mark as private. AI plan limits come from files T3 Code, the Claude app and Codex keep on
 your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. In VS Code there
-is no status line, so Smooth can also start Claude Code for a moment and ask it; that costs nothing from the limit and is off
-until you switch it on. Smooth never signs in anywhere for them. The pictures of people in notifications come from the list of
+is no status line, so Smooth can also start Claude Code for a moment and ask it, the one that comes with the Claude app too; that
+costs nothing from the limit and is off until you switch it on. Smooth never signs in anywhere for them. The pictures of people in notifications come from the list of
 notifications Windows keeps, which is only read while the home panel, the pill or login codes need it.
 
 ## Limits from anywhere
