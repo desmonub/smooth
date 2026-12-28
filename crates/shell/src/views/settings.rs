@@ -493,7 +493,7 @@ fn batteries(l: &mut List) {
     l.toggle(tr("Keyboards"), "", b.keyboards, |c| c.batteries.keyboards ^= true);
     l.toggle(tr("Headphones"), "", b.headphones, |c| c.batteries.headphones ^= true);
     l.section(tr("Reading"));
-    l.toggle(tr("Listen only"), tr("Never asks a device anything, so Logitech devices do not show"), b.listen_only, |c| c.batteries.listen_only ^= true);
+    l.toggle(tr("Listen only"), tr("Never asks a device anything, so some do not show"), b.listen_only, |c| c.batteries.listen_only ^= true);
     l.section(tr("Your devices"));
     if !on {
         return l.note(tr("Devices are listed while the island is on."));

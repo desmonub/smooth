@@ -463,7 +463,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(if n > 0 { 7.0 } else { 0.0 });
                 f.add(24.0, |ui, r| {
                     ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, d.charge.level as f32 / 100.0, charge_color(&c, &d.charge), c.track);
-                    ui.p.icon(device_glyph(d.kind), r, 11.0, if d.charge.low() { c.text } else { c.dim });
+                    let icon = match &d.charge {
+                        b if b.charging => c.good,
+                        b if b.low() => c.text,
+                        _ => c.dim,
+                    };
+                    ui.p.icon(device_glyph(d.kind), r, 11.0, icon);
                 });
                 if numbers {
                     f.gap(5.0);

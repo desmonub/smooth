@@ -264,6 +264,53 @@ pub fn logitech_kind(n: u8) -> Kind {
     }
 }
 
+/// What a Razer mouse is asked: how full it is, and whether it is on its cable.
+pub const RAZER_LEVEL: u8 = 0x80;
+pub const RAZER_CABLE: u8 = 0x84;
+/// The question as a feature report, with its number in front. Which mark a mouse listens to depends on its age.
+pub fn razer_ask(mark: u8, what: u8) -> [u8; 91] {
+    let mut q = [0; 91];
+    (q[2], q[6], q[7], q[8]) = (mark, 2, 7, what);
+    q[89] = razer_sum(&q);
+    q
+}
+fn razer_sum(r: &[u8; 91]) -> u8 {
+    r[3..89].iter().fold(0, |a, b| a ^ b)
+}
+pub enum Razer {
+    /// 0–255.
+    Says(u8),
+    /// Ask for the answer again: it is not done yet.
+    Busy,
+    /// It sleeps, cannot do that, or this is the answer to somebody else.
+    Nothing,
+}
+pub fn razer(q: &[u8; 91], a: &[u8; 91]) -> Razer {
+    // All programs share one place for the answers.
+    if a[2..9] != q[2..9] || a[89] != razer_sum(a) {
+        return Razer::Nothing;
+    }
+    match a[1] {
+        1 => Razer::Busy,
+        2 => Razer::Says(a[10]),
+        _ => Razer::Nothing,
+    }
+}
+pub fn razer_charge(level: u8, cable: bool) -> Charge {
+    Charge { level: ((level as u16 * 100 + 127) / 255) as u8, rough: false, charging: cable }
+}
+
+/// What a HyperX Cloud Alpha Wireless is asked. The answer comes back behind the same three bytes.
+pub const HYPERX_OFF: u8 = 0x03;
+pub const HYPERX_LEVEL: u8 = 0x0b;
+pub const HYPERX_CABLE: u8 = 0x0c;
+pub fn hyperx(what: u8, r: &[u8]) -> Option<u8> {
+    match *r {
+        [0x21, _, w, v, ..] if w == what => Some(v),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +512,32 @@ mod tests {
         assert_eq!(logitech(STATUS, &[0, 0, 1]), None);
         assert_eq!(logitech(0x2121, &[50, 20, 0]), None);
         assert_eq!(logitech(UNIFIED, &[50]), None);
+    }
+    #[test]
+    fn reads_razer() {
+        let q = razer_ask(0x1f, RAZER_LEVEL);
+        assert_eq!((q[2], q[6..9].to_vec(), q[89]), (0x1f, vec![2, 7, 0x80], 0x85));
+        // As a mouse behind a HyperPolling dongle answered.
+        let mut a = q;
+        (a[1], a[10]) = (2, 0xee);
+        a[89] = razer_sum(&a);
+        assert!(matches!(razer(&q, &a), Razer::Says(0xee)));
+        assert_eq!(razer_charge(0xee, false), Charge { level: 93, rough: false, charging: false });
+        assert_eq!([0, 255].map(|l| razer_charge(l, true).level), [0, 100]);
+        a[1] = 1;
+        assert!(matches!(razer(&q, &a), Razer::Busy));
+        a[1] = 4;
+        assert!(matches!(razer(&q, &a), Razer::Nothing), "it sleeps");
+        a[1] = 2;
+        assert!(matches!(razer(&razer_ask(0x1f, RAZER_CABLE), &a), Razer::Nothing), "asked by another program");
+        a[10] = 1;
+        assert!(matches!(razer(&q, &a), Razer::Nothing), "damaged");
+    }
+    #[test]
+    fn reads_hyperx() {
+        assert_eq!(hyperx(HYPERX_LEVEL, &[0x21, 0xbb, 0x0b, 87, 0]), Some(87));
+        assert_eq!(hyperx(HYPERX_LEVEL, &[0x21, 0xbb, 0x0c, 1, 0]), None);
+        assert_eq!(hyperx(HYPERX_LEVEL, &[0x21, 0xbb, 0x0b]), None);
     }
     #[test]
     fn knows_what_it_is() {
