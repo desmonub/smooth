@@ -58,8 +58,8 @@ pub enum Cmd {
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
-    /// See whether joining this network has worked; so many looks are left.
-    Check(String, u8),
+    /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
+    Check(String, u8, bool),
     Disconnect,
 }
 
@@ -82,6 +82,11 @@ fn status(n: &mut Net) {
     n.bars = p.GetSignalBars().and_then(|b| b.Value()).unwrap_or(4).min(4);
 }
 
+struct Entry {
+    wifi: Wifi,
+    auth: DOT11_AUTH_ALGORITHM,
+    cipher: DOT11_CIPHER_ALGORITHM,
+}
 struct Wlan {
     handle: HANDLE,
     interface: GUID,
@@ -98,22 +103,28 @@ impl Wlan {
             if WlanEnumInterfaces(h, None, &mut l) != 0 || l.is_null() {
                 return None;
             }
-            let found = (*l).dwNumberOfItems > 0;
-            if found {
-                w.interface = (*l).InterfaceInfo[0].InterfaceGuid;
-            }
+            let ifaces = std::slice::from_raw_parts((*l).InterfaceInfo.as_ptr(), (*l).dwNumberOfItems as usize);
+            let picked = ifaces
+                .iter()
+                .find(|i| i.isState == wlan_interface_state_connected)
+                .or_else(|| ifaces.iter().find(|i| i.isState != wlan_interface_state_not_ready))
+                .or_else(|| ifaces.first())
+                .map(|i| i.InterfaceGuid);
             WlanFreeMemory(l as _);
-            found.then_some(w)
+            picked.map(|interface| {
+                w.interface = interface;
+                w
+            })
         }
     }
-    fn list(&self) -> std::result::Result<Vec<Wifi>, u32> {
+    fn entries(&self) -> std::result::Result<Vec<Entry>, u32> {
         unsafe {
             let mut l = std::ptr::null_mut();
             let r = WlanGetAvailableNetworkList(self.handle, &self.interface, 0, None, &mut l);
             if r != 0 || l.is_null() {
                 return Err(r);
             }
-            let mut out: Vec<Wifi> = vec![];
+            let mut out: Vec<Entry> = vec![];
             for n in std::slice::from_raw_parts((*l).Network.as_ptr(), (*l).dwNumberOfItems as usize) {
                 let s = &n.dot11Ssid;
                 let ssid = String::from_utf8_lossy(&s.ucSSID[..(s.uSSIDLength as usize).min(32)]).into_owned();
@@ -128,22 +139,26 @@ impl Wlan {
                     connected: n.dwFlags & 1 != 0,
                     profile: crate::util::text(&n.strProfileName),
                 };
-                match out.iter_mut().find(|o| o.ssid == w.ssid) {
+                match out.iter_mut().find(|o| o.wifi.ssid == w.ssid) {
                     Some(o) => {
-                        o.signal = o.signal.max(w.signal);
-                        o.known |= w.known;
-                        // Two different ones can have the same name. Better to ask for a password in vain.
-                        o.secure |= w.secure;
-                        if o.profile.is_empty() {
-                            o.profile = w.profile;
+                        if (!o.wifi.secure && w.secure) || (w.secure == o.wifi.secure && w.signal > o.wifi.signal) {
+                            o.auth = n.dot11DefaultAuthAlgorithm;
+                            o.cipher = n.dot11DefaultCipherAlgorithm;
                         }
-                        o.connected |= w.connected;
+                        o.wifi.signal = o.wifi.signal.max(w.signal);
+                        o.wifi.known |= w.known;
+                        // Two different ones can have the same name. Better to ask for a password in vain.
+                        o.wifi.secure |= w.secure;
+                        if o.wifi.profile.is_empty() {
+                            o.wifi.profile = w.profile;
+                        }
+                        o.wifi.connected |= w.connected;
                     }
-                    None => out.push(w),
+                    None => out.push(Entry { wifi: w, auth: n.dot11DefaultAuthAlgorithm, cipher: n.dot11DefaultCipherAlgorithm }),
                 }
             }
             WlanFreeMemory(l as _);
-            out.sort_by_key(|w| (!w.connected, !w.known, std::cmp::Reverse(w.signal)));
+            out.sort_by_key(|e| (!e.wifi.connected, !e.wifi.known, std::cmp::Reverse(e.wifi.signal)));
             Ok(out)
         }
     }
@@ -153,31 +168,45 @@ impl Wlan {
             Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
         }
     }
-    /// `true` when a new password is being tried.
-    fn connect(&self, ssid: &str, password: Option<&str>) -> bool {
-        let list = self.list().unwrap_or_default();
+    fn list(&self) -> std::result::Result<Vec<Wifi>, u32> {
+        self.entries().map(|v| v.into_iter().map(|e| e.wifi).collect())
+    }
+    /// `Some(forget_on_fail)` when a connection attempt started.
+    fn connect(&self, ssid: &str, password: Option<&str>) -> Option<bool> {
+        let entries = self.entries().unwrap_or_default();
         // Gone since the list was shown.
-        let Some(w) = list.iter().find(|w| w.ssid == ssid) else { return false };
+        let e = entries.iter().find(|e| e.wifi.ssid == ssid)?;
         let save = |xml: String, replace: bool| unsafe {
             let mut why = 0;
-            WlanSetProfile(self.handle, &self.interface, 0, &HSTRING::from(xml), None, replace, None, &mut why);
+            WlanSetProfile(self.handle, &self.interface, 0, &HSTRING::from(xml), None, replace, None, &mut why) == 0
         };
-        let name = match password {
+        let (name, forget_on_fail) = match password {
             Some(p) => {
-                save(profile(ssid, p), true);
-                ssid
+                let xml = profile_for(ssid, p, e.auth, e.cipher)?;
+                if !save(xml, true) {
+                    return None;
+                }
+                (ssid, !e.wifi.known)
             }
-            None if w.known => &w.profile,
-            None if !w.secure => {
-                save(profile(ssid, ""), false);
-                ssid
+            None if e.wifi.known => (e.wifi.profile.as_str(), false),
+            None if !e.wifi.secure => {
+                let xml = profile_for(ssid, "", e.auth, e.cipher)?;
+                if !save(xml, false) {
+                    return None;
+                }
+                (ssid, false)
             }
-            None => return false,
+            None => return None,
         };
         let name = HSTRING::from(name);
         let c = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: PCWSTR(name.as_ptr()), dot11BssType: dot11_BSS_type_any, ..Default::default() };
-        unsafe { WlanConnect(self.handle, &self.interface, &c, None) };
-        password.is_some()
+        if unsafe { WlanConnect(self.handle, &self.interface, &c, None) } != 0 {
+            if forget_on_fail {
+                self.forget(ssid);
+            }
+            return None;
+        }
+        Some(forget_on_fail)
     }
     fn forget(&self, profile: &str) {
         unsafe {
@@ -236,17 +265,23 @@ impl Scan {
     }
 }
 
-fn profile(ssid: &str, password: &str) -> String {
+fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: DOT11_CIPHER_ALGORITHM) -> Option<String> {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let security = if password.is_empty() {
-        "<authEncryption><authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption>".to_string()
-    } else {
-        format!("<authEncryption><authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", esc(password))
+    let enc = if cipher == DOT11_CIPHER_ALGO_TKIP { "TKIP" } else { "AES" };
+    let (auth_name, enc_name, mode, has_key) = match auth {
+        DOT11_AUTH_ALGO_80211_OPEN => ("open", "none", "manual", false),
+        DOT11_AUTH_ALGO_WPA3_SAE => ("WPA3SAE", "AES", "auto", true),
+        DOT11_AUTH_ALGO_RSNA_PSK => ("WPA2PSK", enc, "auto", true),
+        DOT11_AUTH_ALGO_WPA_PSK => ("WPAPSK", enc, "auto", true),
+        _ => return None,
     };
+    if has_key && password.is_empty() {
+        return None;
+    }
+    let key = if has_key { format!("<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", esc(password)) } else { String::new() };
     // Anybody can put up an open network with the same name, so those are never joined unasked.
-    let mode = if password.is_empty() { "manual" } else { "auto" };
     let s = esc(ssid);
-    format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
+    Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
 }
 
 fn paired() -> Vec<Bluetooth> {
@@ -332,21 +367,24 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
-                    if Wlan::open().is_some_and(|w| w.connect(&ssid, pw.as_deref())) {
-                        later(&own, 1500, Cmd::Check(ssid, 10));
+                    match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref())) {
+                        Some(forget_on_fail) => later(&own, 1500, Cmd::Check(ssid, 10, forget_on_fail)),
+                        None => net.failed = Some(ssid),
                     }
                     later(&own, 2500, Cmd::Scan);
                 }
-                Cmd::Check(ssid, left) => {
+                Cmd::Check(ssid, left, forget_on_fail) => {
                     if let Some(w) = Wlan::open() {
                         let on = w.list().is_ok_and(|l| l.iter().any(|w| w.ssid == ssid && w.connected));
                         if on {
                             later(&own, 0, Cmd::Scan);
                         } else if left > 0 {
-                            later(&own, 1500, Cmd::Check(ssid, left - 1));
+                            later(&own, 1500, Cmd::Check(ssid, left - 1, forget_on_fail));
                         } else {
                             // A wrong password must not stay, or nobody would be asked for the right one.
-                            w.forget(&ssid);
+                            if forget_on_fail {
+                                w.forget(&ssid);
+                            }
                             net.failed = Some(ssid);
                             later(&own, 0, Cmd::Scan);
                         }
@@ -423,12 +461,48 @@ mod tests {
         let until = Instant::now();
         assert!(matches!(Scan::next(&rx, Some(until)), Some(Cmd::Scanned(t)) if t == until));
     }
-
+    #[test]
+    fn open_profile() {
+        let p = profile_for("open", "", DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_NONE).unwrap();
+        assert!(
+            p.contains("<authentication>open</authentication>") && p.contains("<encryption>none</encryption>") && p.contains("<connectionMode>manual</connectionMode>") && !p.contains("sharedKey")
+        );
+    }
+    #[test]
+    fn wpa2_and_wpa_profiles() {
+        let wpa2_aes = profile_for("home", "secret", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
+        assert!(
+            wpa2_aes.contains("<authentication>WPA2PSK</authentication>")
+                && wpa2_aes.contains("<encryption>AES</encryption>")
+                && wpa2_aes.contains("<connectionMode>auto</connectionMode>")
+                && wpa2_aes.contains("<keyMaterial>secret</keyMaterial>")
+        );
+        let wpa2_tkip = profile_for("home", "secret", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_TKIP).unwrap();
+        assert!(wpa2_tkip.contains("<authentication>WPA2PSK</authentication>") && wpa2_tkip.contains("<encryption>TKIP</encryption>"));
+        let wpa_aes = profile_for("old", "secret", DOT11_AUTH_ALGO_WPA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
+        assert!(wpa_aes.contains("<authentication>WPAPSK</authentication>") && wpa_aes.contains("<encryption>AES</encryption>"));
+        let wpa_tkip = profile_for("old", "secret", DOT11_AUTH_ALGO_WPA_PSK, DOT11_CIPHER_ALGO_TKIP).unwrap();
+        assert!(wpa_tkip.contains("<authentication>WPAPSK</authentication>") && wpa_tkip.contains("<encryption>TKIP</encryption>"));
+    }
+    #[test]
+    fn wpa3_sae_profile() {
+        let p = profile_for("modern", "secret", DOT11_AUTH_ALGO_WPA3_SAE, DOT11_CIPHER_ALGO_CCMP).unwrap();
+        assert!(
+            p.contains("<authentication>WPA3SAE</authentication>") && p.contains("<encryption>AES</encryption>") && p.contains("<connectionMode>auto</connectionMode>") && p.contains("<sharedKey>")
+        );
+    }
     #[test]
     fn names_cannot_break_the_profile() {
-        let p = super::profile("a<b>&\"c", "p&<w");
-        assert!(p.contains("<name>a&lt;b&gt;&amp;&quot;c</name>") && p.contains("<keyMaterial>p&amp;&lt;w</keyMaterial>"));
-        let open = super::profile("open", "");
-        assert!(!open.contains("sharedKey") && open.contains(">manual<") && p.contains(">auto<"));
+        let p = profile_for("a<b>&\"c", "p&<w\">", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
+        assert!(p.contains("<name>a&lt;b&gt;&amp;&quot;c</name>") && p.contains("<keyMaterial>p&amp;&lt;w&quot;&gt;</keyMaterial>"));
+    }
+    #[test]
+    fn enterprise_and_empty_password_rejected() {
+        for auth in [DOT11_AUTH_ALGO_RSNA, DOT11_AUTH_ALGO_WPA, DOT11_AUTH_ALGO_WPA3, DOT11_AUTH_ALGO_WPA3_ENT, DOT11_AUTH_ALGO_WPA3_ENT_192] {
+            assert!(profile_for("corp", "secret", auth, DOT11_CIPHER_ALGO_CCMP).is_none());
+        }
+        for auth in [DOT11_AUTH_ALGO_RSNA_PSK, DOT11_AUTH_ALGO_WPA_PSK, DOT11_AUTH_ALGO_WPA3_SAE] {
+            assert!(profile_for("home", "", auth, DOT11_CIPHER_ALGO_CCMP).is_none());
+        }
     }
 }

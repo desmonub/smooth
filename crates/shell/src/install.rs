@@ -124,17 +124,22 @@ pub fn uninstall() -> Done {
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
-    let _ = claude_undo();
+    if claude_undo().is_ok() {
+        // Both were only there to give the status line back.
+        for f in [earlier_line(), before_us(&claude_settings())] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
-    if exe() == to {
-        crate::update::clean();
-    }
+    crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
+    } else if ours {
+        smooth_core::store::forget(&util::data_dir());
     }
     ask(tr("Smooth has been removed."), MB_OK | MB_ICONINFORMATION);
     if exe() == to {
@@ -169,6 +174,10 @@ pub fn claude_home() -> PathBuf {
 }
 fn claude_settings() -> PathBuf {
     claude_home().join("settings.json")
+}
+/// How the settings of Claude Code were before Smooth first changed them.
+fn before_us(settings: &Path) -> PathBuf {
+    settings.with_extension("json.before-smooth")
 }
 /// The status line the user had before, which keeps working.
 fn earlier_line() -> PathBuf {
@@ -218,7 +227,7 @@ pub fn claude_setup() -> Result<(), String> {
             let _ = std::fs::remove_file(earlier_line());
         }
     }
-    let copy = p.with_extension("json.before-smooth");
+    let copy = before_us(&p);
     if p.exists() && !copy.exists() {
         std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
     }
@@ -231,7 +240,9 @@ pub fn claude_setup() -> Result<(), String> {
     m.insert("statusLine".into(), line.into());
     write_settings(m)
 }
-fn claude_undo() -> Result<(), String> {
+/// Give the user their own status line back, and forget what Claude Code told.
+pub fn claude_undo() -> Result<(), String> {
+    let _ = std::fs::remove_file(crate::jobs::claude_file());
     let mut m = read_settings()?;
     if !line_of(&m).is_some_and(|c| c.contains(FLAG)) {
         return Ok(());

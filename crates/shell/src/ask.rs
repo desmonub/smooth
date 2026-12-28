@@ -17,7 +17,7 @@ type Version = [u32; 3];
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Seconds between two questions, and the age at which numbers are worth a new one.
 const AGAIN: i64 = 600;
-/// The same for numbers that only a warning needs. The Claude app and the website use the limits too, and leave no trace here.
+/// The same for numbers that only a warning needs. The website and other computers use the limits too, and leave no trace here.
 const WATCH: i64 = 1800;
 
 /// How the last question went.

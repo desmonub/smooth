@@ -118,6 +118,11 @@ not return within the time Windows allows, it would be removed without notice, s
 its idea of the held keys with the real one, since key releases disappear behind the lock screen and administrator prompts. And a release always
 goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
 
+Windows opens its own Start when Win is released and no other key came in between, so a key without a meaning is slipped in. While some games
+run, even minimised, Windows takes no keys from other programs. That is tried out at every press of Win. If it fails, Windows never hears
+that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only Win on its own and Alt+Tab
+are taken, everything else stays with Windows.
+
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
 appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
 somebody else's business: a program that sets the volume by itself, or the brightness, which has the same window.
@@ -207,7 +212,7 @@ The parser accepts any bytes without panicking.
 
 Plan limits are read, not asked for, with one exception further down. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
 `~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
-line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
+line, the history the Claude app keeps of its percentages (without when they start over; that is taken from another reading if one knows), and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
 
 The exception is Claude Code, once it is switched on. Its status line only exists in a terminal, so whoever uses it in VS Code would never see a number.
@@ -220,9 +225,10 @@ by itself, and Smooth never sees a token. It answers that command without the mo
 - If an answer ever reports a turn, a cost or a word from the model, Smooth does not ask again until it restarts, and the settings say so.
 
 It asks when the numbers are older than ten minutes, whoever they came from, and at most once in ten minutes, failures included. With only the bar on show,
-Claude Code must also have written to a conversation since the last time. The Claude app and the website use the same limits and Smooth does not see that. So
+Claude Code must also have written to a conversation since the last time. The website and other computers use the same limits and Smooth does not see that. So
 opening the panel is reason enough by itself, and whoever wants to be told about limits has them looked up every half hour while the bar is on show.
 Nothing waits for the answer. After 30 seconds the program is ended with everything it started, and also if Smooth ends in the meantime (`platform/ask.rs`).
+Choosing *Off* for Claude switches this off as well.
 
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
@@ -250,7 +256,7 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks 40 seconds after it starts and every six hours, and tells about each
+`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks for a new version 40 seconds after it starts and every six hours, and tells about each
 version once. It never installs anything by itself.
 
 A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
@@ -291,7 +297,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `smooth --try` starts beside the taskbar and takes no keys.
-- `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.

@@ -320,7 +320,8 @@ pub fn draw_on(path: &str) -> bool {
             let one: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item(path)?)?;
             m.ActivateForFile(w!("Microsoft.ScreenSketch_8wekyb3d8bbwe!App"), &one, w!("open"))
         };
-        snip().is_ok() || open_with(path, "screensketch") || crate::util::edit(path)
+        // `ActivateForFile` comes second: with some versions it reports success and nothing opens.
+        open_with(path, "screensketch") || snip().is_ok() || crate::util::edit(path)
     }
 }
 /// What a program that sends notifications calls itself; empty if nobody knows.

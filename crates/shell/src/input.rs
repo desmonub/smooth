@@ -13,7 +13,7 @@ use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
 use smooth_core::{rect, Rect};
-use smooth_platform::{audio, clipboard, keys, util, wins};
+use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -370,6 +370,10 @@ impl App {
         }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
         if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
+            self.keep_open(h);
+        }
+        // Back from another window to one of ours that stayed open.
+        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -749,7 +753,7 @@ impl App {
         }
     }
     pub fn typed(&mut self, c: char) {
-        if c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
+        if self.key_used || c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
         if self.shown.menu.is_some() {
@@ -783,6 +787,7 @@ impl App {
 
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
+        self.key_used = false;
         if self.composing() {
             return;
         }
@@ -836,7 +841,10 @@ impl App {
                 }
                 return;
             }
-            VK_RETURN | VK_SPACE if self.focus.is_some() => return self.press_focus(false),
+            VK_RETURN | VK_SPACE if self.focus.is_some() => {
+                self.key_used = true;
+                return self.press_focus(false);
+            }
             VK_APPS | VK_F10 if (k == VK_APPS || shift) && !menu => return self.press_focus(true),
             _ => {}
         }
@@ -1036,7 +1044,18 @@ impl App {
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
+            Key::Notifications => {
+                if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
+                    self.set_field(None);
+                    self.st.tab = Tab::Notes;
+                    self.open(What::Home, Some(self.here()), None);
+                } else {
+                    self.st.tab = Tab::Notes;
+                    toggle(self, What::Home, false);
+                }
+            }
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);
                 // The icons only have places once Quick settings has been painted.
@@ -1068,15 +1087,40 @@ impl App {
                 }
                 self.choose(if back { -1 } else { 1 });
             }
+            Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch();
+                self.end_switch(to.is_none());
                 if let Some(h) = to {
                     wins::activate(h);
                 }
             }
         }
+    }
+    /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
+    fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
+        let program = match k {
+            VK_L => return util::session::lock(),
+            VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
+            VK_S if shift => "ms-screenclip:",
+            VK_G => "ms-gamebar:",
+            VK_I => "ms-settings:",
+            VK_P => "DisplaySwitch.exe",
+            VK_E => "explorer.exe",
+            VK_R => {
+                self.close(false);
+                return util::thread("run", || {
+                    taskbar::run_dialog();
+                });
+            }
+            VK_D | VK_M => return self.show_desktop(),
+            _ => return,
+        };
+        self.close(false);
+        util::thread("open", move || {
+            util::run(program, "", false);
+        });
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
@@ -1090,29 +1134,34 @@ impl App {
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
-    pub fn end_switch(&mut self) {
+    fn end_switch(&mut self, back: bool) {
+        if self.panel() == Some(&What::Switcher) {
+            self.close(back);
+        } else {
+            self.clear_switch();
+        }
+    }
+    pub fn clear_switch(&mut self) {
         self.cancel(Tick::Switcher);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch.clear();
         self.switch_all.clear();
-        if self.panel() == Some(&What::Switcher) {
-            self.close(false);
-        }
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
         match k {
-            VK_ESCAPE => return self.end_switch(),
+            VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
                     wins::close(h);
+                    self.st.wins.retain(|x| x.hwnd != h);
                     self.st.switch.retain(|x| *x != h);
                     self.switch_all.retain(|x| *x != h);
                     self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.dirty |= topic::ALL;
                 }
                 return;
             }
@@ -1170,6 +1219,10 @@ impl App {
         self.soft = false;
         self.cancel(Tick::Unhover);
         if !self.run.hands_off {
+            let front = wins::foreground();
+            if !self.screens.iter().any(|s| s.input == front) {
+                self.before = front;
+            }
             win::focus(h);
         }
     }

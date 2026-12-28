@@ -327,7 +327,8 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
+    // It knows `zh`, but not `zh-tw`.
+    let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
@@ -385,6 +386,8 @@ pub struct Found {
     pub codex_since: Option<i64>,
     /// Accounts T3 Code knows; `None` when it is not on this PC.
     pub t3: Option<usize>,
+    /// The Claude app writes its limits down here.
+    pub claude: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
     /// What came of asking Claude Code.
@@ -409,14 +412,15 @@ pub fn agents(link: &Link) {
 pub fn limits(link: &Link, cfg: &Ai, who: ask::Audience) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
-        if !cfg.ask {
+        let asks = cfg.claude && cfg.ask;
+        if !asks {
             ask::forget_failure();
         }
         let Some((all, found)) = read_limits(&cfg) else { return };
         let seen = all.iter().find(|p| p.id == "claude").map(|p| p.seen);
         // Nobody waits for the answer.
         link.send(Msg::Limits(all, found));
-        if cfg.ask && ask::claude(seen, who, cfg.warn) {
+        if asks && ask::claude(seen, who, cfg.warn) {
             let Some((all, found)) = read_limits(&cfg) else { return };
             link.send(Msg::Limits(all, found));
         }
@@ -426,12 +430,17 @@ pub fn limits(link: &Link, cfg: &Ai, who: ask::Audience) {
 /// was changed meanwhile, for then they may be of the one before.
 fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     let f = claude_file();
-    let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
-    let mut found = Found::default();
-    if cfg.ask {
-        let (plan, outcome) = ask::known();
-        all.extend(plan);
-        found.asked = outcome;
+    let app = claude_app_file();
+    let mut all = vec![];
+    let mut found = Found { claude: app.is_some(), ..Found::default() };
+    if cfg.claude {
+        all.extend(std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)));
+        all.extend(app.and_then(claude_app));
+        if cfg.ask {
+            let (plan, outcome) = ask::known();
+            all.extend(plan);
+            found.asked = outcome;
+        }
     }
     let home = cfg.codex.then(codex_home).flatten();
     let codex_since = home.as_ref().and_then(|p| age(&p.join("auth.json")));
@@ -478,6 +487,25 @@ fn fetched(url: &str) -> String {
     kept.retain(|k| k.0 != url);
     kept.push((url.into(), Instant::now(), text.clone()));
     text
+}
+type Dated = (std::time::SystemTime, PathBuf);
+/// In the folder of the Claude app: there is one for each edition of it.
+fn claude_app_file() -> Option<Dated> {
+    const NAME: &str = "plan-usage-history.json";
+    let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
+    let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
+    files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)
+}
+fn claude_app(f: Dated) -> Option<Plan> {
+    // It is written a few times an hour and looked at more often.
+    static KEPT: Mutex<Option<(Dated, String)>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap();
+    if kept.as_ref().is_none_or(|k| k.0 != f) {
+        let text = std::fs::read_to_string(&f.1).ok()?;
+        *kept = Some((f, text));
+    }
+    usage::claude_app(&kept.as_ref()?.1, os::util::now())
 }
 fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))

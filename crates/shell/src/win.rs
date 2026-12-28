@@ -399,11 +399,24 @@ pub fn capture(h: Option<isize>) {
         }
     }
 }
+pub fn cursor_confined() -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        GetClipCursor(&mut r).is_ok() && (r.right - r.left < GetSystemMetrics(SM_CXVIRTUALSCREEN) || r.bottom - r.top < GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    }
+}
+pub fn release_cursor() {
+    unsafe {
+        let _ = ClipCursor(None);
+        if let Ok(arrow) = LoadCursorW(None, IDC_ARROW) {
+            SetCursor(Some(arrow));
+        }
+    }
+}
 /// Take the keyboard.
 pub fn focus(h: isize) {
     unsafe {
-        smooth_platform::util::earn_foreground();
-        let _ = SetForegroundWindow(hwnd(h));
+        smooth_platform::util::foreground(hwnd(h));
         let _ = SetFocus(Some(hwnd(h)));
     }
 }
