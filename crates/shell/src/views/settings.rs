@@ -328,6 +328,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Shelf => tr("Shelf"),
     }
 }
 
@@ -437,6 +438,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.media",
             "home.timer",
             "home.stash",
+            "home.shelf",
+            "home.shelf_size",
             "home.todo",
             "home.notifications",
             "home.calendar",
@@ -998,6 +1001,12 @@ fn home(l: &mut List) {
     l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
     l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
     l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
+    let at = |name, to: Shelf| (name, cfg.shelf() == to, Rc::new(move |c: &mut Config| c.put_shelf(to)) as Change);
+    l.pick(tr("Shelf"), tr("What you drop on it waits there until you need it"), &[at(tr("Off"), Shelf::Off), at(tr("In the pill"), Shelf::Pill), at(tr("On the bar"), Shelf::Bar)]);
+    if cfg.shelf() != Shelf::Off {
+        let sub = tr("Large shows a preview of each file, and the newest ones on the bar");
+        l.pick(tr("Shelf size"), sub, picks!(cfg.home.shelf_size, home.shelf_size; tr("Small") => ShelfSize::Small, tr("Large") => ShelfSize::Large));
+    }
     l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
     l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
     l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);

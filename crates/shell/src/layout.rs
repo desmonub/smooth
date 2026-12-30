@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Zone};
-use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
+use smooth_core::layout::{fit_apps, grow, make_room, rows, widest, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -57,6 +57,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let always = if bar.recycle_bin { 2.0 } else { 1.0 } * bar::SLOT;
     let owner = grown.map(|(i, _)| i);
     let (n, titles) = (st.tasks_on(ctx.monitor).len(), bar::titles(st, *ctx).1);
+    // A large shelf is only as wide as all the apps leave it.
+    if let Some(k) = items.iter().position(|i| i.kind == Island::Shelf && !edge.upright()) {
+        let others: f32 = items.iter().filter(|i| !matches!(i.kind, Island::Apps | Island::Shelf)).map(|i| i.w + GAP).sum();
+        let widths = bar::shelf_widths(st, sh, *ctx);
+        items[k].w = widths[widest(&widths, width - margin * 2.0 - others - GAP - titles - 10.0 - always - bar::SLOT * n as f32)];
+    }
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + always, width - margin * 2.0 - others - titles);
@@ -620,6 +626,49 @@ mod tests {
         assert_eq!(anchored(&What::Widget(Island::Apps), button, &rest), button);
     }
 
+    #[test]
+    fn a_large_shelf_gives_way_first() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk, Island::Shelf];
+        st.tasks = (0..7).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+        for i in 0..5 {
+            st.stash.shelve(smooth_core::stash::StashKind::Files(vec![i.to_string()]), 0);
+        }
+        let on = |st: &State, w: f32| {
+            let mut ctx = screen(w, 768.0).0;
+            let v = islands(st, &sh, &mut ctx, None);
+            (v.iter().find(|i| i.0 == Island::Shelf).map(|i| i.1.w), v.iter().map(|i| i.0).filter(|i| *i != Island::Shelf).collect::<Vec<_>>(), ctx.apps)
+        };
+        for over in [false, true] {
+            st.over = over;
+            st.cfg.home.shelf_size = Default::default();
+            let small = on(&st, 1920.0).0.unwrap();
+            let before: Vec<_> = (900..1920).step_by(8).map(|w| (w as f32, on(&st, w as f32))).collect();
+            st.cfg.home.shelf_size = smooth_core::config::ShelfSize::Large;
+            assert!(on(&st, 1920.0).0.unwrap() > small + 60.0);
+            for (w, b) in before {
+                let l = on(&st, w);
+                assert_eq!((&l.1, l.2), (&b.1, b.2), "the others are what they were on {w}");
+                assert!(l.2 == 7 || l.0.is_none_or(|w| w == small), "no app is put away for it on {w}");
+            }
+        }
+    }
+    #[test]
+    fn a_large_shelf_stays_on_the_screen() {
+        use crate::state::{Tab, What};
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1280.0, 600.0), (600.0, 1024.0)] {
+            let (ctx, mut st) = screen(w, h);
+            st.cfg.home.shelf_size = smooth_core::config::ShelfSize::Large;
+            st.tab = Tab::Shelf;
+            for i in 0..60 {
+                let (panel, pill) = (crate::views::size(&st, &sh, ctx, &What::Widget(Island::Shelf)), crate::views::size(&st, &sh, ctx, &What::Home));
+                assert!(panel.0 <= w - 24.0 && panel.1 <= h - 90.0 && pill.1 <= h - 24.0, "{panel:?} {pill:?} with {i} on {w}x{h}");
+                st.stash.shelve(smooth_core::stash::StashKind::Files(vec![i.to_string()]), 0);
+            }
+        }
+    }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {
         let (ctx, mut st) = screen(1366.0, 768.0);

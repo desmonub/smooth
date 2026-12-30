@@ -159,6 +159,7 @@ impl Page {
 pub enum Tab {
     #[default]
     Stash,
+    Shelf,
     Todo,
     Notes,
     /// The words of the song.
@@ -325,6 +326,8 @@ pub enum Act {
     Words(String),
     /// Look at what is selected in the list with all the room there is, or go back to the list.
     Peek,
+    ShelfOpen(u64),
+    ShelfClear,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
@@ -738,6 +741,8 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
+    /// Something from another program is held over us.
+    pub over: bool,
     pub screen: ScreenTime,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
@@ -941,6 +946,7 @@ impl State {
             own: vec![],
             todos: vec![],
             stash: Default::default(),
+            over: false,
             screen: Default::default(),
             habits: Default::default(),
             accounts: vec![],

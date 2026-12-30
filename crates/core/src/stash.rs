@@ -1,4 +1,5 @@
-//! What was copied, newest first: texts, files, pictures, codes from messages.
+//! What was copied, newest first: texts, files, pictures, codes from messages. And the shelf: what was
+//! put down on the pill, which stays until it is taken off.
 use crate::color::Color;
 use crate::i18n::tr;
 use crate::search::plain;
@@ -56,6 +57,9 @@ pub struct StashItem {
     pub at: i64,
     #[serde(default)]
     pub pinned: bool,
+    /// Put down here by hand, and not copied.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shelf: bool,
     pub kind: StashKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<Picture>,
@@ -251,6 +255,9 @@ impl Stash {
     /// How many are kept unless something else is wanted, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = Self::pictures(Self::OTHERS);
     pub const OTHERS: usize = 150;
+    pub const SHELF: usize = 60;
+    /// Stands for all files on the shelf together.
+    pub const WHOLE_SHELF: u64 = u64::MAX;
     /// How much all of them may take.
     const PICTURE_BYTES: u64 = 400_000_000;
     const TEXT_BYTES: u64 = 1_500_000;
@@ -261,12 +268,11 @@ impl Stash {
     }
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
-        let mut new = match self.items.iter().position(|x| x.kind == kind) {
+        let mut new = match self.items.iter().position(|x| !x.shelf && x.kind == kind) {
             Some(i) => self.items.remove(i),
             None => {
-                // The number may be missing in the file, and two things must not have the same.
-                self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
-                StashItem { id: self.next, at, pinned: false, kind, picture: None }
+                self.count();
+                StashItem { id: self.next, at, pinned: false, shelf: false, kind, picture: None }
             }
         };
         new.at = at;
@@ -277,19 +283,58 @@ impl Stash {
         self.items.insert(0, new);
         self.trim(image)
     }
+    /// The number may be missing in the file, and two things must not have the same.
+    fn count(&mut self) {
+        self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
+    }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
         let most = self.most.unwrap_or(Self::OTHERS);
         let (most, bytes) = if image { (Self::pictures(most), Self::PICTURE_BYTES) } else { (most, Self::TEXT_BYTES) };
         let mut gone = vec![];
         loop {
-            let of: Vec<usize> = (0..self.items.len()).filter(|&i| !self.items[i].pinned && self.items[i].is_image() == image).collect();
+            let of: Vec<usize> = (0..self.items.len()).filter(|&i| !self.items[i].pinned && !self.items[i].shelf && self.items[i].is_image() == image).collect();
             let sum: u64 = of.iter().map(|&i| self.items[i].weight()).sum();
             match of.last() {
                 Some(&last) if of.len() > 1 && (of.len() > most || sum > bytes) => gone.push(self.items.remove(last)),
                 _ => return images(&gone),
             }
         }
+    }
+    /// Put things down on the shelf. Files come one by one, so that each can be taken away alone.
+    pub fn shelve(&mut self, kind: StashKind, at: i64) {
+        let each = match kind {
+            StashKind::Files(f) => f.into_iter().map(|f| StashKind::Files(vec![f])).collect(),
+            k => vec![k],
+        };
+        // The first of them ends up on top.
+        for kind in each.into_iter().rev() {
+            self.items.retain(|i| !(i.shelf && i.kind == kind));
+            self.count();
+            self.items.insert(0, StashItem { id: self.next, at, pinned: false, shelf: true, kind, picture: None });
+        }
+        let mut n = 0;
+        self.items.retain(|i| {
+            n += i.shelf as usize;
+            !i.shelf || n <= Self::SHELF
+        });
+    }
+    pub fn shelf(&self) -> impl Iterator<Item = &StashItem> {
+        self.items.iter().filter(|i| i.shelf)
+    }
+    pub fn copied(&self) -> impl Iterator<Item = &StashItem> {
+        self.items.iter().filter(|i| !i.shelf)
+    }
+    pub fn clear_shelf(&mut self) {
+        self.items.retain(|i| !i.shelf);
+    }
+    /// One thing, or with `WHOLE_SHELF` all files of the shelf as one.
+    pub fn load(&self, id: u64) -> Option<StashItem> {
+        if id != Self::WHOLE_SHELF {
+            return self.get(id).cloned();
+        }
+        let files: Vec<String> = self.shelf().filter_map(|i| if let StashKind::Files(f) = &i.kind { Some(f.clone()) } else { None }).flatten().collect();
+        (!files.is_empty()).then_some(StashItem { id, at: 0, pinned: false, shelf: true, kind: StashKind::Files(files), picture: None })
     }
     pub fn get(&self, id: u64) -> Option<&StashItem> {
         self.items.iter().find(|i| i.id == id)
@@ -299,12 +344,12 @@ impl Stash {
         self.items = keep;
         images(&gone)
     }
-    /// Let go of what is too much, or older than that many days (0: any age), but not of what is pinned.
+    /// Let go of what is too much, or older than that many days (0: any age), but not of what is pinned or on the shelf.
     /// `None` if there was nothing of the kind; otherwise its image files.
     pub fn tidy(&mut self, now: i64, days: u32) -> Option<Vec<String>> {
         let before = now - i64::from(days) * 86_400;
         // Things from versions that did not write the time down count as new.
-        let old = |i: &StashItem| days > 0 && !i.pinned && i.at > 0 && i.at < before;
+        let old = |i: &StashItem| days > 0 && !i.pinned && !i.shelf && i.at > 0 && i.at < before;
         let n = self.items.len();
         let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(old);
         self.items = keep;
@@ -319,14 +364,14 @@ impl Stash {
     }
     /// Pinned things survive.
     pub fn clear(&mut self) -> Vec<String> {
-        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned);
+        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned || i.shelf);
         self.items = keep;
         images(&gone)
     }
     /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
     pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
         let words: Vec<String> = query.split_whitespace().map(plain).collect();
-        let mut v: Vec<&StashItem> = self.items.iter().filter(|i| i.is(sort)).collect();
+        let mut v: Vec<&StashItem> = self.copied().filter(|i| i.is(sort)).collect();
         if !words.is_empty() {
             v.retain(|i| {
                 let t = i.words();
@@ -494,7 +539,7 @@ mod tests {
     }
     #[test]
     fn knows_what_it_is() {
-        let of = |k| StashItem { id: 1, at: 0, pinned: false, kind: k, picture: None };
+        let of = |k| StashItem { id: 1, at: 0, pinned: false, shelf: false, kind: k, picture: None };
         assert_eq!(of(text(" https://a.example/x \n")).link(), Some("https://a.example/x"));
         assert_eq!(of(text("see https://a.example/x")).link(), None);
         assert!(of(text("#7aa2f7")).color().is_some() && of(text("#7aa2f")).color().is_none() && of(text("#general")).color().is_none());
@@ -512,7 +557,7 @@ mod tests {
     }
     #[test]
     fn copied_web_links_have_case_insensitive_schemes() {
-        let of = |t: &str| StashItem { id: 1, at: 0, pinned: false, kind: text(t), picture: None };
+        let of = |t: &str| StashItem { id: 1, at: 0, pinned: false, shelf: false, kind: text(t), picture: None };
         let urls = ["https://Example.com/Path?Q=A", "HTTPS://Example.com/Path?Q=A", "hTtP://Example.com/Path?Q=A"];
         for url in urls {
             assert_eq!(of(&format!(" {url} ")).link(), Some(url));
@@ -577,6 +622,37 @@ mod tests {
     fn reads_what_older_versions_wrote() {
         let s: Stash = serde_json::from_str(r#"{"items":[{"id":7,"at":5,"pinned":true,"kind":{"Image":"x.png"}}],"next":7}"#).unwrap();
         assert_eq!((s.items[0].picture, s.items[0].pinned), (None, true));
-        assert!(!serde_json::to_string(&s).unwrap().contains("picture"));
+        let again = serde_json::to_string(&s).unwrap();
+        assert!(!again.contains("picture") && !again.contains("shelf"));
+    }
+    #[test]
+    fn the_shelf_keeps_what_was_put_there() {
+        let files = |v: &[&str]| StashKind::Files(v.iter().map(|f| f.to_string()).collect());
+        let mut s = Stash::default();
+        s.shelve(files(&["a.txt", "b.txt"]), 1);
+        s.shelve(text("a note"), 2);
+        let kinds = |s: &Stash| s.shelf().map(|i| i.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(&s), [text("a note"), files(&["a.txt"]), files(&["b.txt"])]);
+        // Copying the same file is something else, and does not take it off.
+        s.push(files(&["a.txt"]), 3, None);
+        for i in 0..Stash::OTHERS + 5 {
+            s.push(text(&format!("{i}")), 4, None);
+        }
+        s.clear();
+        assert_eq!((s.copied().count(), s.shelf().count()), (0, 3));
+        assert!(s.find("", Sort::All).is_empty(), "nobody copied these");
+        // Put down again, it comes to the front and is there once.
+        s.shelve(files(&["b.txt"]), 5);
+        assert_eq!(kinds(&s), [files(&["b.txt"]), text("a note"), files(&["a.txt"])]);
+        assert_eq!(s.load(Stash::WHOLE_SHELF).unwrap().kind, files(&["b.txt", "a.txt"]));
+        let kept: Stash = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(kinds(&kept), kinds(&s));
+        for i in 0..Stash::SHELF {
+            s.shelve(files(&[&format!("{i}")]), 6);
+        }
+        assert_eq!((s.shelf().count(), s.shelf().any(|i| i.kind == text("a note"))), (Stash::SHELF, false));
+        s.push(text("copied"), 7, None);
+        s.clear_shelf();
+        assert_eq!((s.items.len(), s.load(Stash::WHOLE_SHELF)), (1, None));
     }
 }

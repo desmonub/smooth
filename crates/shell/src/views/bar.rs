@@ -29,6 +29,9 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 /// The most room for words of one's own.
 const WORDS_W: f32 = 320.0;
+/// The newest things on a large shelf: how many at most, and how large.
+const PICS: usize = 3;
+const THUMB: f32 = 26.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
@@ -229,6 +232,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
         },
+        Island::Shelf => things(st),
         _ => String::new(),
     }
 }
@@ -260,6 +264,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Shelf => w("Shelf"),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
 }
@@ -625,6 +630,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
         Island::Pill => return pill(f, st, ctx),
+        Island::Shelf => {
+            // As much as there is room for; `layout` has seen to that.
+            let n = f.ui.as_ref().map_or(0, |ui| shelf_widths(st, ui.p.shared(), ctx).iter().position(|w| *w <= ui.p.area().w + 1.0).unwrap_or(PICS));
+            return shelf(f, st, if st.cfg.large_shelf() && !f.down { PICS.saturating_sub(n) } else { 0 });
+        }
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
@@ -960,6 +970,54 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 fn week(st: &State, day: Date) -> (u32, [u8; 7]) {
     let on = |d: Date| st.github.iter().find(|x| x.0 == d);
     (on(day).map_or(0, |d| d.2), std::array::from_fn(|i| on(day.add(i as i64 - 6)).map_or(0, |d| d.1)))
+}
+
+/// How much is on the shelf, in words.
+pub fn things(st: &State) -> String {
+    plural(st.stash.shelf().count() as u64, "thing", "things")
+}
+/// How wide the shelf can be, from what it likes best down to the small one.
+pub fn shelf_widths(st: &State, sh: &Shared, ctx: Ctx) -> Vec<f32> {
+    let of = |pics| {
+        let mut f = Flow::new(None, sh, st, ctx, Island::Shelf);
+        shelf(&mut f, st, pics);
+        f.x.ceil()
+    };
+    (0..=if st.cfg.large_shelf() { PICS } else { 0 }).rev().map(of).collect()
+}
+/// `pics`: how many of the newest things it shows, or where to drop them; 0 is the small shelf.
+fn shelf(f: &mut Flow, st: &State, pics: usize) {
+    let (c, n, over) = (f.c, st.stash.shelf().count(), st.over);
+    // While something is being dragged it shows where that can go.
+    if let (true, Some(ui)) = (over, &mut f.ui) {
+        let r = ui.p.area();
+        ui.p.fill(r, r.h / 2.0, c.accent.alpha(0.22));
+    }
+    f.gap(10.0);
+    let shown = n.min(pics) as f32;
+    if pics > 0 && (over || n == 0) {
+        f.icon(g::SHELF, 17.0, if over { c.text } else { c.dim });
+        f.gap(7.0);
+        f.text(tr("Drop files here"), 12.5, 400, if over { c.text } else { c.dim });
+        // It opens up for what is coming, and never shrinks under the pointer.
+        if n > 0 {
+            f.x = f.x.max(10.0 + shown * (THUMB + 4.0) + 4.0 + f.sh.measure(&n.to_string(), 13.0, 600, None).0.ceil() + 1.0);
+        }
+    } else if pics > 0 {
+        for i in st.stash.shelf().take(pics) {
+            f.add(THUMB, |ui, r| super::clips::preview(ui, i, r.center(THUMB, THUMB), 7.0));
+            f.gap(4.0);
+        }
+        f.gap(4.0);
+        f.text(&n.to_string(), 13.0, 600, c.text);
+    } else {
+        f.icon(g::SHELF, 17.0, if over || n > 0 { c.text } else { c.dim });
+        if n > 0 {
+            f.gap(8.0);
+            f.text(&n.to_string(), 13.0, 600, c.text);
+        }
+    }
+    f.gap(14.0);
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.

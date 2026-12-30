@@ -12,7 +12,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
-use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
+use smooth_core::config::{Bar, Config, General, Island, Scrolling, Shelf, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
@@ -2205,6 +2205,7 @@ impl App {
 
     pub fn dragged(&mut self, h: isize, load: Load, at: Option<(i32, i32)>) {
         let Some(n) = self.index(h) else { return };
+        self.hold_over(at.is_some() && load != Load::Other);
         match at {
             Some((sx, sy)) => {
                 self.last = (sx, sy);
@@ -2217,9 +2218,22 @@ impl App {
                     Goal::Pin(_) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
                 }));
-                let on_pill = load != Load::Other && matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                let over = self.screens[n].hit(&self.st, x, y).map(|h| h.0).filter(|_| load != Load::Other);
+                let (shelf, on_pill) = (self.st.cfg.shelf(), over == Some(Slot::Bar(Island::Pill)));
+                let to = drop_tab(&self.st.cfg);
+                if let Some(to) = to.filter(|to| self.panel() == Some(&What::Home) && self.st.tab != *to) {
+                    self.st.tab = to;
+                    self.dirty |= topic::VIEW;
+                }
+                if shelf == Shelf::Bar {
+                    // It has a place of its own, and the pill leads there too.
+                    if (on_pill || over == Some(Slot::Bar(Island::Shelf))) && self.shown.panel.is_none() {
+                        if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Shelf)) {
+                            self.open_soft(What::Widget(Island::Shelf), m, r);
+                        }
+                    }
+                } else if let Some(to) = to.filter(|_| on_pill && self.shown.panel.is_none()) {
+                    (self.st.tab, self.st.day) = (to, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);
                     }
@@ -2259,6 +2273,12 @@ impl App {
             }
         });
     }
+    fn hold_over(&mut self, on: bool) {
+        if self.st.over != on {
+            self.st.over = on;
+            self.dirty |= topic::VIEW;
+        }
+    }
     pub fn dropped(&mut self, h: isize, load: Load, at: (i32, i32), files: Vec<String>, pictures: Vec<Vec<u8>>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         let goal = self.index(h).and_then(|n| {
@@ -2277,11 +2297,11 @@ impl App {
             None => {}
         }
         if !files.is_empty() {
-            self.keep(StashKind::Files(files));
+            self.put_down(StashKind::Files(files), None);
         } else if !pictures.is_empty() {
             crate::jobs::bring(&self.link, pictures, text);
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
-            self.keep(StashKind::Text(t));
+            self.put_down(StashKind::Text(t), None);
         }
         self.later(Tick::Unhover, 1200);
     }
@@ -2418,6 +2438,15 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
+/// The tab of Home that shows where a drop goes, if one does. A shelf on the bar is not in Home.
+fn drop_tab(cfg: &Config) -> Option<Tab> {
+    match cfg.shelf() {
+        Shelf::Pill => Some(Tab::Shelf),
+        Shelf::Off => cfg.home.stash.then_some(Tab::Stash),
+        Shelf::Bar => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2513,5 +2542,16 @@ mod tests {
         assert!(pointer_moved(&mut origin, (505, 300)));
         assert_eq!(origin, None);
         assert!(pointer_moved(&mut origin, (500, 300)));
+    }
+
+    #[test]
+    fn a_drop_shows_only_the_tab_it_goes_to() {
+        let mut cfg = Config::default();
+        for (shelf, tab) in [(Shelf::Pill, Some(Tab::Shelf)), (Shelf::Bar, None), (Shelf::Off, Some(Tab::Stash))] {
+            cfg.put_shelf(shelf);
+            assert_eq!(drop_tab(&cfg), tab, "{shelf:?}");
+        }
+        cfg.home.stash = false;
+        assert_eq!(drop_tab(&cfg), None);
     }
 }

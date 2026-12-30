@@ -151,6 +151,10 @@ choice!(
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(
+    /// How much of what is on it the shelf shows: small icons, or previews on a panel and an island with more room.
+    ShelfSize { Small, Large }
+);
+choice!(
     /// The day a week begins with. `Auto`: the one Windows has for the region.
     Week { Auto, Monday, Saturday, Sunday }
 );
@@ -228,6 +232,7 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    Shelf,
 }
 
 impl Island {
@@ -247,6 +252,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Shelf,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -948,6 +954,8 @@ pub struct Home {
     pub new_songs: bool,
     pub timer: bool,
     pub stash: bool,
+    pub shelf: bool,
+    pub shelf_size: ShelfSize,
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
@@ -1040,6 +1048,16 @@ pub struct Alerts {
     pub muted: Vec<String>,
     /// Apps whose flashing means nothing. Their notifications still count.
     pub no_flash: Vec<String>,
+}
+
+/// Where the shelf is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    Off,
+    /// A tab in what the pill opens.
+    Pill,
+    /// An island of its own.
+    Bar,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1239,6 +1257,8 @@ impl Default for Home {
             new_songs: false,
             timer: true,
             stash: true,
+            shelf: true,
+            shelf_size: ShelfSize::Small,
             todo: true,
             notifications: true,
             calendar: true,
@@ -1357,6 +1377,25 @@ impl Ai {
     }
 }
 impl Config {
+    /// An island of the shelf takes the place of its tab, so that it is never in two places.
+    pub fn shelf(&self) -> Shelf {
+        match self.home.shelf {
+            _ if self.bar.zone(Island::Shelf).is_some() => Shelf::Bar,
+            true => Shelf::Pill,
+            false => Shelf::Off,
+        }
+    }
+    pub fn large_shelf(&self) -> bool {
+        self.home.shelf_size == ShelfSize::Large
+    }
+    pub fn put_shelf(&mut self, to: Shelf) {
+        self.home.shelf = to != Shelf::Off;
+        if to != Shelf::Bar {
+            self.bar.put(Island::Shelf, None);
+        } else if self.shelf() != Shelf::Bar {
+            self.bar.put(Island::Shelf, Some(Zone::Middle));
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -1908,6 +1947,28 @@ mod tests {
         // Anything else there costs only the folders.
         let c = Config::parse("[search]\nrecent = false\ngroups = 3\n");
         assert!(!c.search.recent && c.search.groups.is_empty());
+    }
+    #[test]
+    fn the_shelf_is_in_one_place() {
+        let mut c = Config::default();
+        assert_eq!(c.shelf(), Shelf::Pill);
+        for to in [Shelf::Bar, Shelf::Bar, Shelf::Pill, Shelf::Bar, Shelf::Off, Shelf::Pill] {
+            c.put_shelf(to);
+            assert_eq!(c.shelf(), to);
+            assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Shelf).count(), (to == Shelf::Bar) as usize);
+        }
+        // Its island switched off by hand, it is back in the pill.
+        c.put_shelf(Shelf::Bar);
+        c.bar.order.pop();
+        assert_eq!(c.shelf(), Shelf::Pill);
+    }
+    #[test]
+    fn the_shelf_is_small_until_told_otherwise() {
+        let large = |s: &str| Config::parse(s).large_shelf();
+        // A file from before there was a choice, one with a large shelf, one with a slip in it.
+        assert_eq!([large("[home]\nshelf = true\n"), large("[home]\nshelf_size = \"large\"\n"), large("[home]\nshelf_size = \"huge\"\n")], [false, true, false]);
+        let c = Config::parse("[home]\nshelf_size = \"huge\"\ntodo = false\n");
+        assert!(!c.home.todo && c.home.shelf);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

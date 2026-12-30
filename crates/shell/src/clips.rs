@@ -102,13 +102,13 @@ impl App {
         let front = wins::foreground();
         let editing = shot && self.st.wins.iter().any(|w| w.hwnd == front && is_shot(&w.exe, None));
         if let Some(old) = self.sketch.take().filter(|_| editing) {
-            if self.st.stash.items.first().is_some_and(|i| i.id == old && !i.pinned && i.kind != c.kind) {
+            if self.st.stash.copied().next().is_some_and(|i| i.id == old && !i.pinned && i.kind != c.kind) {
                 let gone = self.st.stash.remove(old);
                 self.forget_pictures(gone);
             }
         }
         self.keep_as(c.kind, c.picture);
-        let Some(id) = self.st.stash.items.first().map(|i| i.id) else { return };
+        let Some(id) = self.st.stash.copied().next().map(|i| i.id) else { return };
         if editing {
             self.sketch = Some(id);
         } else if let Some(p) = c.small.filter(|_| shot) {
@@ -119,11 +119,11 @@ impl App {
     pub fn brought(&mut self, all: Vec<Copied>, text: Option<String>) {
         if all.is_empty() {
             if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
-                self.keep(StashKind::Text(t));
+                self.put_down(StashKind::Text(t), None);
             }
         }
         for c in all {
-            self.keep_as(c.kind, c.picture);
+            self.put_down(c.kind, c.picture);
         }
     }
     /// A download is complete: offer it, to be opened or dragged away.
@@ -148,10 +148,22 @@ impl App {
         let gone = self.st.stash.push(k, util::now(), p);
         self.forget_pictures(gone);
     }
+    /// Dropped on the bar by hand: it goes on the shelf, if there is one.
+    pub fn put_down(&mut self, k: StashKind, p: Option<Picture>) {
+        if self.st.cfg.shelf() == smooth_core::config::Shelf::Off {
+            return self.keep_as(k, p);
+        }
+        self.st.stash.shelve(k, util::now());
+        self.forget_pictures(vec![]);
+    }
     /// The list has changed, and these pictures are no longer in it.
     pub fn forget_pictures(&mut self, gone: Vec<String>) {
         let ours = file("stash");
         for p in gone {
+            // The same picture can be on the shelf and among what was copied.
+            if self.st.stash.items.iter().any(|i| i.kind == StashKind::Image(p.clone())) {
+                continue;
+            }
             let path = std::path::Path::new(&p);
             if path.starts_with(&ours) {
                 let mut icons = self.st.icons.borrow_mut();
@@ -316,7 +328,7 @@ impl App {
         }
     }
     pub fn copy_item(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        let Some(k) = self.st.stash.load(id).map(|i| i.kind) else { return };
         if self.put(&k) {
             self.keep(k);
             self.close(true);
@@ -474,7 +486,7 @@ impl App {
     // Dragging it into another program.
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
+        let Some(item) = self.st.stash.load(id) else { return };
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),
