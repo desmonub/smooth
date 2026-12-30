@@ -65,7 +65,10 @@ impl Memory {
     }
     /// Those of programs that would not say it if they had an icon, and have not.
     pub fn silent<'a>(&'a self, here: &'a [Key]) -> impl Iterator<Item = &'a Known> {
-        self.0.iter().filter(|k| !k.answers && !here.contains(&k.key))
+        // Some take another number with every start. Of those that look the same only the last one is still there.
+        let last = |n: usize, k: &Known| !self.0[n + 1..].iter().any(|o| (&o.key.exe, &o.class, &o.tip) == (&k.key.exe, &k.class, &k.tip));
+        let there = |k: &Known| self.0.iter().any(|o| here.contains(&o.key) && (&o.key.exe, &o.class, &o.tip) == (&k.key.exe, &k.class, &k.tip));
+        self.0.iter().enumerate().filter(move |(n, k)| !k.answers && !here.contains(&k.key) && last(*n, k) && !there(k)).map(|(_, k)| k)
     }
     pub fn keep(&mut self, f: impl Fn(&Key) -> bool) {
         self.0.retain(|k| f(&k.key));
@@ -140,6 +143,15 @@ mod tests {
             m.learn(icon("many", i));
         }
         assert_eq!((m.0.len(), m.0[MOST - 1].key.uid), (MOST, 99));
+    }
+    #[test]
+    fn another_number_does_not_make_two_of_it() {
+        let mut m = Memory::default();
+        m.learn(icon("a", 0));
+        m.learn(icon("a", 7_536_741));
+        m.learn(Known { tip: "another".into(), ..icon("a", 3) });
+        assert_eq!(m.silent(&[]).map(|k| k.key.uid).collect::<Vec<_>>(), [7_536_741, 3]);
+        assert_eq!(m.silent(&[icon("a", 0).key]).map(|k| k.key.uid).collect::<Vec<_>>(), [3], "it is there under its old number");
     }
     #[test]
     fn who_answers_is_not_spoken_for() {

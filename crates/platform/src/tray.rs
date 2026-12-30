@@ -393,8 +393,11 @@ fn file() -> std::path::PathBuf {
 }
 /// Explorer answers for its own, and what it has not named is gone for a reason.
 fn key(i: &Icon) -> Option<Key> {
-    let exe = crate::util::process_path(owner_pid(i)).filter(|p| !crate::util::file_stem(p).eq_ignore_ascii_case("explorer"))?;
+    let exe = crate::util::process_path(owner_pid(i)).filter(|p| !of_explorer(p))?;
     Some(Key { exe, uid: if i.guid == 0 { i.uid } else { 0 }, guid: i.guid })
+}
+fn of_explorer(exe: &str) -> bool {
+    crate::util::file_stem(exe).eq_ignore_ascii_case("explorer")
 }
 /// The window of this kind that belongs to this program, wherever it is.
 fn window(class: &str, exe: &str) -> Option<HWND> {
@@ -439,6 +442,8 @@ impl Host {
         });
         let mut changed = false;
         if self.ticks == ANSWERED {
+            // Written down by a version that did not leave them out yet.
+            self.memory.keep(|k| !of_explorer(&k.exe));
             for k in self.memory.silent(&here) {
                 let Some(h) = window(&k.class, &k.key.exe) else { continue };
                 let flags = NIF_MESSAGE | NIF_ICON | NIF_TIP | if k.key.guid != 0 { NIF_GUID } else { Default::default() };
