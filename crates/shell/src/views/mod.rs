@@ -52,6 +52,8 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    /// What has a battery of its own.
+    pub const DEVICES: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -108,6 +110,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Island(I::Shelf) | What::Widget(I::Shelf) => LISTS | ICONS | VIEW,
+        What::Island(I::Batteries) | What::Widget(I::Batteries) => DEVICES,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Player => MEDIA | SOUND | ICONS | VIEW,
@@ -127,6 +130,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,
+        What::Settings(Page::Batteries) => VIEW | EDIT | ICONS | UPDATE | DEVICES,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
 }

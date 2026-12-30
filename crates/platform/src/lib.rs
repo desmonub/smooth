@@ -9,6 +9,7 @@ pub mod audio;
 pub mod badges;
 pub mod calendars;
 pub mod clipboard;
+pub mod devices;
 pub mod copilot;
 mod counters;
 pub mod desks;

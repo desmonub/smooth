@@ -140,6 +140,7 @@ pub enum Page {
     Islands,
     /// Their icons on the bar, their windows and the switching between them.
     Apps,
+    Batteries,
     Home,
     Quick,
     Search,
@@ -151,8 +152,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] =
+        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Batteries, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -191,6 +192,8 @@ pub enum Field {
     Find,
     /// The name of the open folder.
     Folder,
+    /// A name of one's own for a device with a battery.
+    DeviceName,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -282,6 +285,8 @@ pub enum Act {
     /// Put an app into a folder of its own.
     FolderNew(String),
     FolderName(String),
+    /// Write a name of one's own for the device with these ids.
+    NameDevice(Vec<String>),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -680,6 +685,12 @@ pub struct State {
     /// Not 0 while Windows saves energy, see `Ev::Saver`.
     pub saver: u8,
     pub can_hibernate: bool,
+    /// What has a battery of its own, as the settings want it shown.
+    pub devices: Vec<smooth_core::devices::Device>,
+    /// All that was found, with those that are not wanted.
+    pub seen: Vec<smooth_core::devices::Device>,
+    /// An id of the device whose name is being written.
+    pub naming: Option<String>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     /// Whether Windows and the apps are dark.
@@ -905,6 +916,9 @@ impl State {
             battery: None,
             saver: 0,
             can_hibernate: false,
+            devices: vec![],
+            seen: vec![],
+            naming: None,
             screens: vec![],
             mode: None,
             all_dark: false,

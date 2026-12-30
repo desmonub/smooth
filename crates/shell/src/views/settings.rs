@@ -1,11 +1,12 @@
 //! Settings. Each page is a list of rows; every change applies at once.
-use super::bar::{limit, utc};
+use super::bar::{about as why_rough, charge, limit, utc};
 use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
+use smooth_core::devices::{Device, Kind as Hw};
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
@@ -27,6 +28,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::BAR, tr("Bar")),
         Page::Islands => (g::ISLANDS, tr("Islands")),
+        Page::Batteries => (g::BATTERY[5], tr("Batteries")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Quick => (g::SLIDERS, tr("Quick settings")),
@@ -329,6 +331,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
         Island::Shelf => tr("Shelf"),
+        Island::Batteries => tr("Batteries"),
     }
 }
 
@@ -411,6 +414,19 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.player",
             "pill.lyrics",
             "home.new_songs",
+        ],
+        Page::Batteries => &[
+            "batteries.show",
+            "batteries.steps_as_numbers",
+            "batteries.sound",
+            "batteries.controllers",
+            "batteries.mice",
+            "batteries.keyboards",
+            "batteries.headphones",
+            "batteries.listen_only",
+            "alerts.battery_low",
+            "alerts.battery_on",
+            "alerts.battery_full",
         ],
         Page::Apps => &[
             "bar.icon_size",
@@ -516,6 +532,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Look => look(l),
         Page::Bar => bar(l),
         Page::Islands => islands(l),
+        Page::Batteries => batteries(l),
         Page::Apps => apps(l),
         Page::Home => home(l),
         Page::Quick => quick(l),
@@ -878,6 +895,79 @@ fn islands(l: &mut List) {
         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
     }
     pill(l);
+}
+
+fn batteries(l: &mut List) {
+    let st = l.ui.st;
+    let (cfg, b) = (&st.cfg, &st.cfg.batteries);
+    let on = cfg.bar.zone(Island::Batteries).is_some();
+    l.section(tr("On the bar"));
+    l.switch(tr("Show on the bar"), "", on, Act::Set(Rc::new(move |c| c.bar.put(Island::Batteries, (!on).then_some(Zone::Middle)))));
+    if !on {
+        l.note(tr("The island is off, so nothing is read and nothing is said. What is set here counts once it is on."));
+    }
+    l.pick(tr("For each device"), "", picks!(b.show, batteries.show; tr("Rings") => BatteryShow::Rings, tr("Numbers") => BatteryShow::Numbers));
+    let sub = tr("Some only report four steps; the number is then an estimate, ~60%");
+    l.toggle(tr("Controllers in numbers"), sub, b.steps_as_numbers, |c| c.batteries.steps_as_numbers ^= true);
+    l.section(tr("Messages"));
+    l.pick(tr("Warn when low"), "", picks!(cfg.alerts.battery_low, alerts.battery_low; tr("Off") => 0, "10%" => 10, "20%" => 20, "30%" => 30));
+    l.toggle(tr("Say when one connects"), tr("Controllers and headphones, with what is left in them"), cfg.alerts.battery_on, |c| c.alerts.battery_on ^= true);
+    l.toggle(tr("Say when fully charged"), "", cfg.alerts.battery_full, |c| c.alerts.battery_full ^= true);
+    l.toggle(tr("Sound with the messages"), "", b.sound, |c| c.batteries.sound ^= true);
+    l.section(tr("Kinds to show"));
+    l.toggle(tr("Controllers"), "", b.controllers, |c| c.batteries.controllers ^= true);
+    l.toggle(tr("Mice"), "", b.mice, |c| c.batteries.mice ^= true);
+    l.toggle(tr("Keyboards"), "", b.keyboards, |c| c.batteries.keyboards ^= true);
+    l.toggle(tr("Headphones"), "", b.headphones, |c| c.batteries.headphones ^= true);
+    l.section(tr("Reading"));
+    l.toggle(tr("Listen only"), tr("Never asks a device anything, so some do not show"), b.listen_only, |c| c.batteries.listen_only ^= true);
+    l.section(tr("Your devices"));
+    if !on {
+        return l.note(tr("Devices are listed while the island is on."));
+    }
+    if st.seen.is_empty() {
+        return l.note(tr("Nothing connected"));
+    }
+    for d in &st.seen {
+        device_row(l, d);
+    }
+    if let Some(why) = st.seen.iter().find_map(|d| why_rough(st, &d.charge)) {
+        l.note(why);
+    }
+}
+
+/// A device with its battery, a button to name it and a switch to leave it out.
+fn device_row(l: &mut List, d: &Device) {
+    let st = l.ui.st;
+    let b = &st.cfg.batteries;
+    if st.field == Some(Field::DeviceName) && st.naming.as_ref().is_some_and(|i| d.ids.contains(i)) {
+        return l.field(&d.name, tr("Enter keeps it; leave empty for its own name"), Field::DeviceName, &d.name);
+    }
+    let own = b.name_of(&d.ids);
+    let name = own.unwrap_or(&d.name).to_string();
+    let kind = match d.kind {
+        Hw::Pad => tr("Controller"),
+        Hw::Mouse => tr("Mouse"),
+        Hw::Keyboard => tr("Keyboard"),
+        Hw::Headphones => tr("Headphones"),
+        Hw::Other => "Bluetooth",
+    };
+    let mut sub = format!("{kind} · {}", charge(st, &d.charge));
+    if own.is_some() {
+        sub = format!("{sub} · {}", d.name);
+    }
+    if !b.kind(d.kind) {
+        sub = format!("{sub} · {}", tr("its kind is off"));
+    }
+    let label = tr("Rename");
+    let w = l.ui.p.measure(label, 13.0, 600) + 32.0;
+    let Some(r) = l.card(&name, &sub, w + 56.0) else { return };
+    let shown = !b.is_hidden(&d.ids);
+    let at = rect(r.right() - ROW_PAD - 56.0 - w, r.cy() - 16.0, w, 32.0);
+    l.ui.button(at, None, label, Kind::Normal, Act::NameDevice(d.ids.clone())).detail = name.clone();
+    let ids = d.ids.clone();
+    let hide = Act::Set(Rc::new(move |c: &mut Config| c.batteries.hide(&ids, shown)));
+    l.ui.toggle(rect(r.right() - 2.0 * ROW_PAD - 42.0, r.y, 2.0 * ROW_PAD + 42.0, r.h), ROW_PAD, ROW_RADIUS, shown, &name, hide);
 }
 
 fn pill(l: &mut List) {
@@ -1475,6 +1565,8 @@ mod tests {
             "search.own",
             "search.hidden",
             "search.groups",
+            "batteries.hidden",
+            "batteries.names",
             "alerts.muted",
             "alerts.no_flash",
             "weather.town",

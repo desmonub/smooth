@@ -57,6 +57,7 @@ pub enum Msg {
     Net(os::net::Net),
     /// A Bluetooth device has connected or left.
     Device,
+    Devices(Vec<smooth_core::devices::Device>),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),

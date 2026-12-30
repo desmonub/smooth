@@ -6,8 +6,9 @@ use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Bar, BatteryShow, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::devices::{self, Charge};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
 use smooth_core::stash::StashKind;
@@ -150,6 +151,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
+            Island::Batteries => Some(s.detail.clone()).filter(|_| !st.devices.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
@@ -233,6 +235,13 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             _ => resting(st),
         },
         Island::Shelf => things(st),
+        Island::Batteries => {
+            let all = st.devices.iter().map(|d| format!("{} {}", d.name, charge(st, &d.charge))).collect::<Vec<_>>().join(", ");
+            match st.devices.iter().find_map(|d| about(st, &d.charge)) {
+                Some(why) => format!("{all}. {why}"),
+                None => all,
+            }
+        }
         _ => String::new(),
     }
 }
@@ -263,6 +272,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Batteries => w("Batteries"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Shelf => w("Shelf"),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
@@ -363,6 +373,32 @@ pub fn curve(ui: &Ui, r: Rect, loads: &std::collections::VecDeque<f32>, n: usize
     let last = loads.back().copied().unwrap_or(0.0);
     let all: Vec<f32> = std::iter::repeat_n(0.0, n.saturating_sub(loads.len())).chain(loads.iter().skip(loads.len().saturating_sub(n)).copied()).collect();
     ui.p.chart(r, &all, width, load_color(&ui.c, last), true);
+}
+
+pub fn gear_glyph(k: devices::Kind) -> char {
+    match k {
+        devices::Kind::Pad => g::PAD,
+        devices::Kind::Mouse => g::MOUSE,
+        devices::Kind::Keyboard => g::KEYBOARD,
+        devices::Kind::Headphones => g::HEADPHONES,
+        devices::Kind::Other => g::BLUETOOTH,
+    }
+}
+/// What is left, as well as it is known and as the settings want it said.
+pub fn charge(st: &State, b: &Charge) -> String {
+    b.says(st.cfg.batteries.steps_as_numbers)
+}
+/// Why a number of this device has a mark before it, if it does.
+pub fn about(st: &State, b: &Charge) -> Option<&'static str> {
+    (b.rough && st.cfg.batteries.steps_as_numbers).then(|| tr("~ is an estimate: only four steps are reported"))
+}
+pub fn charge_color(c: &Palette, b: &Charge) -> Color {
+    match b.level {
+        _ if b.charging => c.good,
+        0..=10 => c.bad,
+        11..=Charge::LOW => c.warn,
+        _ => c.accent,
+    }
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -947,6 +983,38 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+        }
+        Island::Batteries => {
+            let numbers = st.cfg.batteries.show == BatteryShow::Numbers;
+            for (n, d) in st.devices.iter().take(5).enumerate() {
+                f.gap(if n > 0 { 7.0 } else { 0.0 });
+                f.add(24.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, d.charge.level as f32 / 100.0, charge_color(&c, &d.charge), c.track);
+                    let icon = match &d.charge {
+                        b if b.charging => c.good,
+                        b if b.low() => c.text,
+                        _ => c.dim,
+                    };
+                    ui.p.icon(gear_glyph(d.kind), r, 11.0, icon);
+                });
+                if numbers {
+                    f.gap(5.0);
+                    f.sized(&charge(st, &d.charge), "88%", 13.0, 600, c.text);
+                    f.gap(2.0);
+                }
+            }
+            match &st.devices[..] {
+                [] => {
+                    f.icon(g::BATTERY[10], 17.0, c.dim);
+                    f.gap(7.0);
+                    f.text(tr("Nothing connected"), 12.5, 400, c.dim);
+                }
+                [d] if !numbers => {
+                    f.gap(8.0);
+                    f.sized(&charge(st, &d.charge), "88%", 13.0, 600, c.text);
+                }
+                _ => return f.gap(10.0),
+            }
         }
         Island::Wallpaper => {
             f.x = 5.0;

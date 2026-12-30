@@ -9,8 +9,9 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Rows, Several, ShelfSize, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, BatteryShow, Config, Edge, Engine, Island, Layout, Rows, Several, ShelfSize, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
+use smooth_core::devices::{Charge, Device, Kind};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::i18n::tr;
@@ -586,6 +587,29 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        // What only reports steps, in words and as numbers.
+        "widget-batteries-words" | "widget-batteries-estimate" => {
+            st.cfg.batteries.steps_as_numbers = name.ends_with("estimate");
+            What::Widget(Island::Batteries)
+        }
+        "island-batteries-numbers" => {
+            st.cfg.batteries.show = BatteryShow::Numbers;
+            What::Island(Island::Batteries)
+        }
+        // The page with the island on, with a name of one's own and one device left out; and the same while a name is written.
+        "settings-batteries" | "settings-batteries-name" => {
+            st.cfg.bar.order.push(Island::Batteries);
+            st.cfg.batteries.rename(&["Mouse".into()], "Desk mouse");
+            st.cfg.batteries.hide(&["Keyboard".into()], true);
+            st.seen = st.devices.clone();
+            if name.ends_with("name") {
+                st.naming = Some("Mouse".into());
+                st.drafts.insert(Field::DeviceName, TextBox::new("Desk mouse"));
+                st.field = Some(Field::DeviceName);
+            }
+            What::Settings(Page::Batteries)
+        }
+        "settings-batteries-off" => What::Settings(Page::Batteries),
         _ => match name.split_once('-') {
             Some(("settings", "pill")) => {
                 (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
@@ -1143,6 +1167,13 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         stepped: None,
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
+    let left = |name: &str, kind, level, rough, charging| Device { ids: vec![name.into()], name: name.into(), kind, charge: Charge { level, rough, charging } };
+    st.devices = vec![
+        left("Xbox Controller", Kind::Pad, 60, true, false),
+        left("Mouse", Kind::Mouse, 18, false, false),
+        left("Keyboard", Kind::Keyboard, 63, false, true),
+        left("Headphones", Kind::Headphones, 80, false, false),
+    ];
     let bt = |n: u128, name: &str, kind, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, kind, container: n, audio: n < 4 };
     let vpn = |name: &str, connected| os::vpn::Vpn { name: name.into(), connected };
     st.net = os::net::Net {
