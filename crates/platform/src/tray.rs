@@ -4,6 +4,7 @@ use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
 use smooth_core::config::tray_key;
+use smooth_core::tray_memory::{Key, Known, Memory};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -375,6 +376,106 @@ struct Host {
     asked: Asked,
     /// How many of `CALLS` are over.
     calls: usize,
+    memory: Memory,
+    /// Not everything in it is in the file.
+    news: bool,
+    /// How often the timer has come, and when that began.
+    ticks: u32,
+    since: std::time::SystemTime,
+    /// Icons that were taken away: from which window, and at which tick.
+    taken: Vec<(isize, Key, u32)>,
+}
+/// By this tick every program that answers has most likely done so. An answer after that only renews what is there.
+const ANSWERED: u32 = 3;
+
+fn file() -> std::path::PathBuf {
+    crate::util::data_dir().join("tray.json")
+}
+/// Explorer answers for its own, and what it has not named is gone for a reason.
+fn key(i: &Icon) -> Option<Key> {
+    let exe = crate::util::process_path(owner_pid(i)).filter(|p| !crate::util::file_stem(p).eq_ignore_ascii_case("explorer"))?;
+    Some(Key { exe, uid: if i.guid == 0 { i.uid } else { 0 }, guid: i.guid })
+}
+/// The window of this kind that belongs to this program, wherever it is.
+fn window(class: &str, exe: &str) -> Option<HWND> {
+    let name = HSTRING::from(class);
+    // Some only wait for messages, and are not among the others.
+    [None, Some(HWND_MESSAGE)].into_iter().find_map(|parent| {
+        let mut after = None;
+        while let Ok(h) = unsafe { FindWindowExW(parent, after, &name, None) } {
+            if crate::util::process_path(crate::wins::pid(h)).is_some_and(|p| p.eq_ignore_ascii_case(exe)) {
+                return Some(h);
+            }
+            after = Some(h);
+        }
+        None
+    })
+}
+impl Host {
+    fn learn(&mut self, r: &Request) {
+        let Some(i) = self.icons.iter().find(|i| i.matches(r.named(), r.hwnd, r.uid)) else { return };
+        let (Some(p), Some(key)) = (i.image.as_ref().filter(|_| i.available()), key(i)) else { return };
+        // One that has been running for a while sent it because it was asked.
+        let before = || crate::util::started(owner_pid(i)).and_then(|t| self.since.duration_since(t).ok()).is_some_and(|d| d.as_secs() > 20);
+        let answers = r.what == ADD && self.ticks < ANSWERED && before();
+        let known = Known { key, class: crate::wins::class(hwnd(i.hwnd)), callback: i.callback, version: i.version, tip: i.tip.clone(), size: (p.w, p.h), picture: p.bgra.clone(), answers };
+        self.news |= self.memory.learn(known);
+    }
+    /// Put back the icons of programs that sent them once, in an earlier life of ours, and say nothing now.
+    /// Returns whether there were any.
+    fn remember(&mut self) -> bool {
+        self.ticks = self.ticks.saturating_add(1);
+        // A program that ends takes its icon along, and will have it again. One that goes on without does not want it.
+        let here: Vec<Key> = if self.ticks == ANSWERED || !self.taken.is_empty() { self.icons.iter().filter_map(key).collect() } else { vec![] };
+        let (now, memory, news) = (self.ticks, &mut self.memory, &mut self.news);
+        self.taken.retain(|(w, k, at)| {
+            if now < at + 2 {
+                return true;
+            }
+            if crate::wins::exists(*w) && !here.contains(k) {
+                *news |= memory.forget(k);
+            }
+            false
+        });
+        let mut changed = false;
+        if self.ticks == ANSWERED {
+            for k in self.memory.silent(&here) {
+                let Some(h) = window(&k.class, &k.key.exe) else { continue };
+                let flags = NIF_MESSAGE | NIF_ICON | NIF_TIP | if k.key.guid != 0 { NIF_GUID } else { Default::default() };
+                let add = Request {
+                    what: ADD,
+                    hwnd: id(h),
+                    uid: k.key.uid,
+                    flags: flags.0,
+                    callback: k.callback,
+                    hicon: 1,
+                    tip: k.tip.clone(),
+                    state: 0,
+                    mask: 0,
+                    info: String::new(),
+                    version: k.version,
+                    title: String::new(),
+                    guid: k.key.guid,
+                };
+                let image = |_| Some(Pixels { w: k.size.0, h: k.size.1, bgra: k.picture.clone() });
+                apply(&mut self.icons, &add, image, drop);
+                apply(&mut self.icons, &Request { what: SETVERSION, ..add }, image, drop);
+                changed = true;
+            }
+        }
+        if std::mem::take(&mut self.news) {
+            self.write();
+        }
+        changed
+    }
+    fn write(&mut self) {
+        // Programs that were removed, or have moved with an update.
+        self.memory.keep(|k| std::path::Path::new(&k.exe).try_exists().unwrap_or(true));
+        let (to, new) = (file(), file().with_extension("new"));
+        if let Err(e) = std::fs::write(&new, self.memory.write()).and_then(|_| std::fs::rename(&new, &to)) {
+            eprintln!("cannot remember the background icons: {e}");
+        }
+    }
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -682,9 +783,16 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 HOST.with_borrow_mut(|host| {
                     let Some(host) = host else { return };
                     let image = |i| image::from_hicon(HICON(i as _));
+                    if r.what == DELETE {
+                        let gone = host.icons.iter().find(|i| i.matches(r.named(), r.hwnd, r.uid)).and_then(|i| Some((i.hwnd, key(i)?, host.ticks)));
+                        host.taken.extend(gone);
+                    }
                     match apply(&mut host.icons, &r, image, |i| host.restart.remember(&i, window_pid)) {
                         Some(changed) => {
                             ok = LRESULT(1);
+                            if changed && r.what != DELETE {
+                                host.learn(&r);
+                            }
                             if changed {
                                 events.push((host.post.clone(), Event::Icons(host.icons.clone())));
                             }
@@ -694,6 +802,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         None if r.what == MODIFY && through.0 != 0 => {
                             ok = LRESULT(0);
                             if adopt(&mut host.icons, &r, image) {
+                                host.learn(&r);
                                 events.push((host.post.clone(), Event::Icons(host.icons.clone())));
                             }
                             if host.asked.again(r.hwnd) {
@@ -765,7 +874,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         let more = host.asked.missing(owners(), &host.icons, window_pid);
                         ask.extend(more.into_iter().filter(|w| !ask.contains(w)).collect::<Vec<_>>());
                     }
-                    (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
+                    let more = host.remember();
+                    (more || n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
                 });
                 if let Some((p, i)) = dead {
                     p(Event::Icons(i));
@@ -778,6 +888,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
+                HOST.with_borrow_mut(|host| host.iter_mut().for_each(Host::write));
                 return_tasks();
                 let _ = RemovePropW(h, TASKS);
                 PostQuitMessage(0);
@@ -799,7 +910,20 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), progress: HashMap::new(), post, restart: Restart::default(), asked: Asked::default(), calls: 0 }));
+        HOST.set(Some(Host {
+            icons: vec![],
+            badges: Badges::new(),
+            progress: HashMap::new(),
+            post,
+            restart: Restart::default(),
+            asked: Asked::default(),
+            calls: 0,
+            memory: Memory::read(&std::fs::read_to_string(file()).unwrap_or_default()),
+            news: false,
+            ticks: 0,
+            since: std::time::SystemTime::now(),
+            taken: vec![],
+        }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);

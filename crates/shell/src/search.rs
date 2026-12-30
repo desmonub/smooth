@@ -467,8 +467,12 @@ mod tests {
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
         all.retain(|t| !t.contains("\").skip"));
         assert!(all.len() > 300);
-        let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
+        // What only this build has is in English everywhere. It is named here, so that nothing else goes without.
+        let ours: Vec<&str> = include_str!("only_english.txt").lines().collect();
+        let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t) && !ours.contains(&t.as_str())).collect();
         assert!(missing.is_empty(), "{missing:?}");
+        let gone: Vec<_> = ours.iter().filter(|t| smooth_core::i18n::known(t) || !all.iter().any(|a| a == *t)).collect();
+        assert!(gone.is_empty(), "no longer needed: {gone:?}");
     }
     #[test]
     fn the_web_is_always_an_option() {

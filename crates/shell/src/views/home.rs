@@ -8,7 +8,7 @@ use smooth_core::config::Shelf;
 use smooth_core::date::{countdown, minutes, part, Part};
 use smooth_core::i18n::{capital, pair, tr, weekday_short};
 use smooth_core::layout::columns;
-use smooth_core::stash::{Stash, StashItem, StashKind};
+use smooth_core::stash::{Part as Day, Sort, Stash, StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
@@ -30,6 +30,9 @@ const TILE_GAP: f32 = 8.0;
 /// The light behind a tile reaches this far around its picture, which itself stands in line with the title.
 const TILE_PAD: f32 = 8.0;
 const FOOT: f32 = 34.0;
+/// The kinds above the stash, and a day in it.
+const TOOLS: f32 = 30.0;
+const HEADING: f32 = 26.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -226,8 +229,13 @@ pub fn draw(ui: &mut Ui) {
                 Tab::Lyrics => no_words(ui, list),
             }
         } else {
-            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            let total = if on == Tab::Stash {
+                stash_tools(ui, list.cut_top(TOOLS));
+                stash_height(st)
+            } else {
+                rows as f32 * row_height(on)
+            };
+            ui.out.body = Some((list, total));
         }
     }
     if st.cfg.home.calendar {
@@ -474,6 +482,43 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Notes => st.note_rows().len(),
     }
 }
+/// What the stash shows; a kind of which nothing is left gives way to everything.
+fn stash_sort(st: &State) -> Sort {
+    Some(st.sort).filter(|s| st.stash.sorts().contains(s)).unwrap_or_default()
+}
+fn stash_parts(st: &State) -> Vec<(Day, Vec<&StashItem>)> {
+    let today = st.today().at(0) - (st.now - super::bar::utc(st));
+    st.stash.parts(stash_sort(st), today)
+}
+fn stash_height(st: &State) -> f32 {
+    let parts = stash_parts(st);
+    let n: usize = parts.iter().map(|p| p.1.len()).sum();
+    // One heading alone says nothing.
+    n as f32 * row_height(Tab::Stash) + if parts.len() > 1 { parts.len() as f32 * HEADING } else { 0.0 } + 34.0
+}
+fn part_name(p: Day) -> &'static str {
+    match p {
+        Day::Kept => tr("Kept"),
+        Day::Today => tr("Today"),
+        Day::Yesterday => tr("Yesterday"),
+        Day::Earlier => tr("Earlier"),
+    }
+}
+/// The kinds there are.
+fn stash_tools(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = rect(r.x, r.y, r.w, 26.0);
+    for s in st.stash.sorts() {
+        let (name, on) = (super::clips::sort_name(s), s == stash_sort(st));
+        let b = a.cut_left(ui.p.measure(name, 12.0, 600) + 20.0);
+        a.cut_left(2.0);
+        if on {
+            ui.p.fill(b, 13.0, c.track);
+        }
+        ui.center(name, b, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        ui.spot(b, name, 13.0, Act::Sort(s)).role = Role::Radio(on);
+    }
+}
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
@@ -500,7 +545,12 @@ pub fn body(ui: &mut Ui) {
     let h = row_height(t);
     match t {
         Tab::Stash => {
-            for i in st.stash.copied() {
+            let parts = stash_parts(st);
+            for (part, i) in parts.iter().flat_map(|(p, v)| v.iter().enumerate().map(move |(n, i)| ((n == 0).then_some(*p), *i))) {
+                if let Some(part) = part.filter(|_| parts.len() > 1) {
+                    let r = a.cut_top(HEADING);
+                    ui.text(part_name(part), rect(r.x + 6.0, r.y + 4.0, r.w - 12.0, r.h - 4.0), 12.0, 600, c.faint);
+                }
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let title = super::clips::title(i);

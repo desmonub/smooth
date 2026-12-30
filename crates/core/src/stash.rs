@@ -72,10 +72,32 @@ pub enum Sort {
     All,
     Pictures,
     Texts,
+    Links,
     Files,
 }
 impl Sort {
-    pub const ALL: [Sort; 4] = [Sort::All, Sort::Pictures, Sort::Texts, Sort::Files];
+    pub const ALL: [Sort; 5] = [Sort::All, Sort::Pictures, Sort::Texts, Sort::Links, Sort::Files];
+}
+
+/// A heading in the list, and what stands under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Kept,
+    Today,
+    Yesterday,
+    Earlier,
+}
+impl Part {
+    pub const ALL: [Part; 4] = [Part::Kept, Part::Today, Part::Yesterday, Part::Earlier];
+    /// `today`: when the day began.
+    fn of(i: &StashItem, today: i64) -> Part {
+        match i.at - today {
+            _ if i.pinned => Part::Kept,
+            0.. => Part::Today,
+            -86400..=-1 => Part::Yesterday,
+            _ => Part::Earlier,
+        }
+    }
 }
 
 impl StashItem {
@@ -119,6 +141,7 @@ impl StashItem {
             Sort::All => true,
             Sort::Pictures => self.face().is_some(),
             Sort::Texts => matches!(self.kind, StashKind::Text(_) | StashKind::Code { .. }),
+            Sort::Links => self.link().is_some(),
             Sort::Files => matches!(self.kind, StashKind::Files(_)),
         }
     }
@@ -380,6 +403,15 @@ impl Stash {
         }
         v.sort_by_key(|i| !i.pinned);
         v.iter().map(|i| i.id).collect()
+    }
+    /// The same under headings, without the ones that would have nothing below them.
+    pub fn parts(&self, sort: Sort, today: i64) -> Vec<(Part, Vec<&StashItem>)> {
+        let all: Vec<&StashItem> = self.find("", sort).into_iter().filter_map(|id| self.get(id)).collect();
+        Part::ALL.into_iter().map(|p| (p, all.iter().copied().filter(|i| Part::of(i, today) == p).collect::<Vec<_>>())).filter(|p| !p.1.is_empty()).collect()
+    }
+    /// The parts of the list there is something in.
+    pub fn sorts(&self) -> Vec<Sort> {
+        Sort::ALL.into_iter().filter(|s| self.copied().any(|i| i.is(*s))).collect()
     }
 }
 

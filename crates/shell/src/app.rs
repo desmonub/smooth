@@ -2825,6 +2825,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
+                self.st.sort = Default::default();
                 // Without the music card there would be no button to leave them.
                 if !self.st.cfg.home.media && self.st.tab == Tab::Lyrics {
                     self.st.tab = Tab::Stash;
