@@ -372,6 +372,7 @@ Pin icons = Aggancia icone
 Tray icons = Icone area di notifica
 Hide this icon = Nascondi questa icona
 An arrow for the other tray icons = Una freccia per le altre icone
+All tray icons on the bar = Tutte le icone di notifica sulla barra
 Opens them next to the bar instead of in quick settings = Le apre accanto alla barra e non nelle impostazioni rapide
 Show on the bar = Mostra sulla barra
 No tray icons = Nessuna icona nell'area di notifica

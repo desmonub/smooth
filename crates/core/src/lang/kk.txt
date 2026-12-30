@@ -378,6 +378,7 @@ Pin icons = Белгіше бекіту
 Tray icons = Трей белгішелері
 Hide this icon = Бұл белгішені жасыру
 An arrow for the other tray icons = Басқа трей белгішелеріне арналған көрсеткі
+All tray icons on the bar = Барлық трей белгішелері тақтада
 Opens them next to the bar instead of in quick settings = Оларды жылдам параметрлерде емес, тақта жанында ашады
 Show on the bar = Тақтада көрсету
 No tray icons = Трей белгішелері жоқ

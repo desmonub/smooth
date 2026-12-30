@@ -376,6 +376,7 @@ Pin icons = 釘選圖示
 Tray icons = 系統匣圖示
 Hide this icon = 隱藏此圖示
 An arrow for the other tray icons = 用箭頭開啟其餘系統匣圖示
+All tray icons on the bar = 在工具列上顯示所有系統匣圖示
 Opens them next to the bar instead of in quick settings = 在工具列旁開啟，而不是在快速設定中
 Show on the bar = 顯示在工具列上
 No tray icons = 沒有系統匣圖示

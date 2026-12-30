@@ -142,7 +142,7 @@ You can also use *Settings → Islands → Tray icons*, where icons you never ne
 apps are running. Drag them to change their order or to take one off the bar, and the rim of the group to move it. When space runs out,
 select the count to see the rest in quick settings. If a click on an app that only runs in the notification area starts a second one, choose
 *Open by its tray icon* in its menu on the bar. Switch on *An arrow for the other tray icons* there to open all that are not pinned
-in a small panel at the bar instead.
+in a small panel at the bar instead. *All tray icons on the bar* puts every one of them there, a little smaller, and new ones too.
 
 If a message shows twice, as a banner of Windows and in the pill, choose one of them under *Settings → Notifications*. To keep the pill,
 switch on *Hide the banners of Windows*. To keep the banners, set *Show new ones* to *Off*. If you turn off the banners of an app in Windows itself,

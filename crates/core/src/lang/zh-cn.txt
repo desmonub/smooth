@@ -376,6 +376,7 @@ Pin icons = 固定图标
 Tray icons = 托盘图标
 Hide this icon = 隐藏此图标
 An arrow for the other tray icons = 用箭头打开其余托盘图标
+All tray icons on the bar = 在任务栏上显示所有托盘图标
 Opens them next to the bar instead of in quick settings = 在任务栏旁打开，而不是在快速设置中
 Show on the bar = 在任务栏上显示
 No tray icons = 没有托盘图标

@@ -382,6 +382,7 @@ Pin icons = پین کردن آیکون‌ها
 Tray icons = آیکون‌های سینی
 Hide this icon = پنهان کردن این آیکون
 An arrow for the other tray icons = پیکانی برای سایر آیکون‌های سینی
+All tray icons on the bar = همهٔ آیکون‌های سینی روی نوار
 Opens them next to the bar instead of in quick settings = آن‌ها را کنار نوار باز می‌کند، نه در تنظیمات سریع
 Show on the bar = نمایش روی نوار
 No tray icons = آیکونی در سینی نیست

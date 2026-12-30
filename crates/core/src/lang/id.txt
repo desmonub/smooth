@@ -376,6 +376,7 @@ Pin icons = Sematkan ikon
 Tray icons = Ikon baki sistem
 Hide this icon = Sembunyikan ikon ini
 An arrow for the other tray icons = Panah untuk ikon baki lainnya
+All tray icons on the bar = Semua ikon baki di bilah
 Opens them next to the bar instead of in quick settings = Membukanya di sebelah bilah, bukan di pengaturan cepat
 Show on the bar = Tampilkan di bilah
 No tray icons = Tidak ada ikon baki

@@ -378,6 +378,7 @@ Pin icons = ปักหมุดไอคอน
 Tray icons = ไอคอนในถาดระบบ
 Hide this icon = ซ่อนไอคอนนี้
 An arrow for the other tray icons = ลูกศรสำหรับไอคอนถาดระบบอื่น ๆ
+All tray icons on the bar = ไอคอนถาดระบบทั้งหมดบนแถบ
 Opens them next to the bar instead of in quick settings = เปิดข้างแถบแทนที่จะเปิดในการตั้งค่าด่วน
 Show on the bar = แสดงบนแถบ
 No tray icons = ไม่มีไอคอนในถาดระบบ

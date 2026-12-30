@@ -374,6 +374,7 @@ Pin icons = Ikonok kitűzése
 Tray icons = Tálcaikonok
 Hide this icon = Ikon elrejtése
 An arrow for the other tray icons = Nyíl a többi tálcaikonhoz
+All tray icons on the bar = Minden tálcaikon a sávon
 Opens them next to the bar instead of in quick settings = A sáv mellett nyitja meg őket, nem a gyorsbeállításokban
 Show on the bar = Megjelenítés a sávon
 No tray icons = Nincsenek tálcaikonok

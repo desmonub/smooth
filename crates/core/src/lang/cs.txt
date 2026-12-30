@@ -373,6 +373,7 @@ Pin icons = Připnout ikony
 Tray icons = Ikony v oznamovací oblasti
 Hide this icon = Skrýt tuto ikonu
 An arrow for the other tray icons = Šipka pro ostatní ikony
+All tray icons on the bar = Všechny ikony z oznamovací oblasti na liště
 Opens them next to the bar instead of in quick settings = Otevře je u lišty místo v Rychlých nastaveních
 Show on the bar = Zobrazit na liště
 No tray icons = Žádné aktivní ikony v oznamovací oblasti

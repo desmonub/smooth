@@ -48,13 +48,13 @@ pub(super) fn toggle_hidden(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_hidden(&key)))
 }
 
-pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
+pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect, size: f32) {
     let (tip, key) = (tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
     if ui.st.tray_drag.as_ref().is_some_and(|d| d.key == key) {
         // It hangs on the pointer, and this is where it would go.
         ui.p.fill(q.center(26.0, 26.0), 9.0, ui.c.track);
     } else {
-        ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+        ui.picture(&IconRef::File(format!("tray:{i}")), q.center(size, size));
     }
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
@@ -64,7 +64,7 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
 fn tray_rows(ui: &mut Ui, a: &mut Rect, icons: &[usize], cols: usize) {
     for row in icons.chunks(cols) {
         for (i, r) in row.iter().zip(a.cut_top(42.0).columns(cols, 0.0)) {
-            tray_icon(ui, *i, r.center(38.0, 38.0));
+            tray_icon(ui, *i, r.center(38.0, 38.0), 16.0);
         }
     }
 }

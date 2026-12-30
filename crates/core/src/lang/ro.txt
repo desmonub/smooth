@@ -375,6 +375,7 @@ Pin icons = Fixează pictograme
 Tray icons = Pictograme din zona de notificare
 Hide this icon = Ascunde pictograma
 An arrow for the other tray icons = O săgeată pentru celelalte pictograme de notificare
+All tray icons on the bar = Toate pictogramele de notificare pe bară
 Opens them next to the bar instead of in quick settings = Le deschide lângă bară, nu în setările rapide
 Show on the bar = Afișează pe bară
 No tray icons = Nicio pictogramă în zona de notificare

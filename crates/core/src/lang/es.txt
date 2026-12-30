@@ -380,6 +380,7 @@ Pin icons = Anclar iconos
 Tray icons = Iconos de la bandeja
 Hide this icon = Ocultar este icono
 An arrow for the other tray icons = Una flecha para los demás iconos
+All tray icons on the bar = Todos los iconos de la bandeja en la barra
 Opens them next to the bar instead of in quick settings = Los abre junto a la barra en vez de en la configuración rápida
 Show on the bar = Mostrar en la barra
 No tray icons = No hay iconos activos en la bandeja

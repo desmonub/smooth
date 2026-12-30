@@ -379,6 +379,7 @@ Pin icons = Prisegti piktogramas
 Tray icons = Sistemos dėklo piktogramos
 Hide this icon = Slėpti šią piktogramą
 An arrow for the other tray icons = Rodyklė kitoms dėklo piktogramoms
+All tray icons on the bar = Visos dėklo piktogramos juostoje
 Opens them next to the bar instead of in quick settings = Atidaro jas prie juostos, o ne sparčiuosiuose nustatymuose
 Show on the bar = Rodyti juostoje
 No tray icons = Dėklo piktogramų nėra

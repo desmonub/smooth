@@ -378,6 +378,7 @@ Pin icons = Закріпити піктограми
 Tray icons = Піктограми трея
 Hide this icon = Сховати цю піктограму
 An arrow for the other tray icons = Стрілка для решти піктограм трея
+All tray icons on the bar = Усі піктограми трея на панелі
 Opens them next to the bar instead of in quick settings = Відкриває їх біля панелі, а не у швидких налаштуваннях
 Show on the bar = Показувати на панелі
 No tray icons = Немає піктограм трея

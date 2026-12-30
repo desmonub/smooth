@@ -374,6 +374,7 @@ Pin icons = Закрепить значки
 Tray icons = Значки трея
 Hide this icon = Скрыть этот значок
 An arrow for the other tray icons = Стрелка для остальных значков
+All tray icons on the bar = Все значки трея на панели
 Opens them next to the bar instead of in quick settings = Открывает их у панели, а не в быстрых настройках
 Show on the bar = Показывать на панели
 No tray icons = Нет значков трея

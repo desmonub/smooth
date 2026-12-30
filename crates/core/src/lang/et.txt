@@ -377,6 +377,7 @@ Pin icons = Kinnita ikoone
 Tray icons = Süsteemisalve ikoonid
 Hide this icon = Peida see ikoon
 An arrow for the other tray icons = Nool teiste salveikoonide jaoks
+All tray icons on the bar = Kõik salveikoonid ribal
 Opens them next to the bar instead of in quick settings = Avab need riba juures, mitte kiirsätetes
 Show on the bar = Kuva ribal
 No tray icons = Salveikoone pole

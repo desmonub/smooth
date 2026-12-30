@@ -375,6 +375,7 @@ Pin icons = 아이콘 고정
 Tray icons = 트레이 아이콘
 Hide this icon = 이 아이콘 숨기기
 An arrow for the other tray icons = 나머지 트레이 아이콘용 화살표
+All tray icons on the bar = 모든 트레이 아이콘을 바에 표시
 Opens them next to the bar instead of in quick settings = 빠른 설정 대신 바 옆에 엽니다
 Show on the bar = 바에 표시
 No tray icons = 트레이 아이콘 없음

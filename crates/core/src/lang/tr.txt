@@ -377,6 +377,7 @@ Pin icons = Simgeleri sabitle
 Tray icons = Tepsi simgeleri
 Hide this icon = Bu simgeyi gizle
 An arrow for the other tray icons = Diğer tepsi simgeleri için ok
+All tray icons on the bar = Tüm tepsi simgeleri çubukta
 Opens them next to the bar instead of in quick settings = Hızlı ayarlar yerine çubuğun yanında açar
 Show on the bar = Çubukta göster
 No tray icons = Tepsi simgesi yok

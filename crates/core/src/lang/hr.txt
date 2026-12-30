@@ -380,6 +380,7 @@ Pin icons = Prikvači ikone
 Tray icons = Ikone u području obavijesti
 Hide this icon = Sakrij ovu ikonu
 An arrow for the other tray icons = Strelica za ostale ikone u području obavijesti
+All tray icons on the bar = Sve ikone područja obavijesti na traci
 Opens them next to the bar instead of in quick settings = Otvara ih uz traku umjesto u brzim postavkama
 Show on the bar = Prikaži na traci
 No tray icons = Nema ikona u području obavijesti

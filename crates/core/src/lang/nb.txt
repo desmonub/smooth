@@ -378,6 +378,7 @@ Pin icons = Fest ikoner
 Tray icons = Ikoner i systemstatusfeltet
 Hide this icon = Skjul dette ikonet
 An arrow for the other tray icons = En pil for de andre ikonene i systemstatusfeltet
+All tray icons on the bar = Alle ikoner i systemstatusfeltet på linjen
 Opens them next to the bar instead of in quick settings = Åpner dem ved linjen i stedet for i hurtiginnstillingene
 Show on the bar = Vis på linjen
 No tray icons = Ingen ikoner i systemstatusfeltet

@@ -381,6 +381,7 @@ Pin icons = Ancora les icones
 Tray icons = Icones de la safata
 Hide this icon = Amaga aquesta icona
 An arrow for the other tray icons = Una fletxa per a la resta d'icones de la safata
+All tray icons on the bar = Totes les icones de la safata a la barra
 Opens them next to the bar instead of in quick settings = Les obre al costat de la barra i no a la configuració ràpida
 Show on the bar = Mostra a la barra
 No tray icons = Cap icona a la safata

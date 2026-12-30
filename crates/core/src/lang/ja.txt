@@ -376,6 +376,7 @@ Pin icons = アイコンをピン留め
 Tray icons = トレイアイコン
 Hide this icon = このアイコンを非表示
 An arrow for the other tray icons = 残りのトレイアイコンを矢印で開く
+All tray icons on the bar = すべてのトレイアイコンをバーに表示
 Opens them next to the bar instead of in quick settings = クイック設定ではなくバーの横に開きます
 Show on the bar = バーに表示
 No tray icons = トレイアイコンはありません

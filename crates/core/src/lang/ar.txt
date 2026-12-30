@@ -382,6 +382,7 @@ Pin icons = تثبيت الأيقونات
 Tray icons = أيقونات النظام
 Hide this icon = إخفاء الأيقونة
 An arrow for the other tray icons = سهم لبقية أيقونات النظام
+All tray icons on the bar = كل أيقونات النظام على الشريط
 Opens them next to the bar instead of in quick settings = يعرضها بجوار الشريط بدلًا من الإعدادات السريعة
 Show on the bar = عرض على الشريط
 No tray icons = لا أيقونات نظام

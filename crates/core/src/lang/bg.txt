@@ -380,6 +380,7 @@ Pin icons = Закачане на икони
 Tray icons = Икони в системната област
 Hide this icon = Скриване на тази икона
 An arrow for the other tray icons = Стрелка за другите икони в системната област
+All tray icons on the bar = Всички икони от системната област на лентата
 Opens them next to the bar instead of in quick settings = Отваря ги до лентата, а не в бързите настройки
 Show on the bar = Показване на лентата
 No tray icons = Няма икони в системната област

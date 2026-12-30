@@ -379,6 +379,7 @@ Pin icons = Piespraust ikonas
 Tray icons = Paziņojumu apgabala ikonas
 Hide this icon = Paslēpt šo ikonu
 An arrow for the other tray icons = Bultiņa citām paziņojumu apgabala ikonām
+All tray icons on the bar = Visas paziņojumu apgabala ikonas joslā
 Opens them next to the bar instead of in quick settings = Atver tās pie joslas, nevis ātrajos iestatījumos
 Show on the bar = Rādīt joslā
 No tray icons = Paziņojumu apgabalā nav ikonu

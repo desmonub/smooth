@@ -377,6 +377,7 @@ Pin icons = Καρφίτσωμα εικονιδίων
 Tray icons = Εικονίδια περιοχής ειδοποιήσεων
 Hide this icon = Απόκρυψη εικονιδίου
 An arrow for the other tray icons = Ένα βέλος για τα υπόλοιπα εικονίδια ειδοποιήσεων
+All tray icons on the bar = Όλα τα εικονίδια ειδοποιήσεων στη γραμμή
 Opens them next to the bar instead of in quick settings = Τα ανοίγει δίπλα στη γραμμή αντί για τις γρήγορες ρυθμίσεις
 Show on the bar = Εμφάνιση στη γραμμή
 No tray icons = Κανένα εικονίδιο ειδοποιήσεων

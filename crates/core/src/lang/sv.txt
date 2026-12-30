@@ -377,6 +377,7 @@ Pin icons = Fäst ikoner
 Tray icons = Systemfältets ikoner
 Hide this icon = Dölj den här ikonen
 An arrow for the other tray icons = En pil för de andra ikonerna i systemfältet
+All tray icons on the bar = Alla ikoner från systemfältet i fältet
 Opens them next to the bar instead of in quick settings = Öppnar dem intill fältet i stället för i snabbinställningarna
 Show on the bar = Visa på fältet
 No tray icons = Inga ikoner i systemfältet

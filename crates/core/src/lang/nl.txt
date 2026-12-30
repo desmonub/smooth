@@ -378,6 +378,7 @@ Pin icons = Pictogrammen vastmaken
 Tray icons = Systeemvakpictogrammen
 Hide this icon = Dit pictogram verbergen
 An arrow for the other tray icons = Een pijl voor de overige systeemvakpictogrammen
+All tray icons on the bar = Alle systeemvakpictogrammen op de balk
 Opens them next to the bar instead of in quick settings = Opent ze naast de balk in plaats van in de snelle instellingen
 Show on the bar = Op de balk tonen
 No tray icons = Geen systeemvakpictogrammen

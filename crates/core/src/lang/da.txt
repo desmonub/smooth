@@ -377,6 +377,7 @@ Pin icons = Fastgør ikoner
 Tray icons = Bakkeikoner
 Hide this icon = Skjul dette ikon
 An arrow for the other tray icons = En pil til de andre bakkeikoner
+All tray icons on the bar = Alle bakkeikoner på linjen
 Opens them next to the bar instead of in quick settings = Åbner dem ved linjen i stedet for i de hurtige indstillinger
 Show on the bar = Vis på linjen
 No tray icons = Ingen bakkeikoner

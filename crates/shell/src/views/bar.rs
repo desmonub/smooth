@@ -484,9 +484,19 @@ pub fn status(st: &State) -> Vec<String> {
     symbols(st).iter().filter_map(words).collect()
 }
 
+/// How much of the bar a tray icon takes, and how large it is.
+fn tray_cell(st: &State) -> (f32, f32) {
+    if st.cfg.bar.tray_all {
+        (22.0, 14.0)
+    } else {
+        (32.0, 16.0)
+    }
+}
 /// The pinned icons, and how many of them a screen has room for. Without the arrow one place is for the number of the others.
 fn pinned_tray(st: &State, ctx: Ctx) -> (Vec<usize>, usize) {
-    let (pins, slots) = (st.tray_pins(), ((st.cfg.bar.edge.turn((ctx.w, ctx.h)).0 * 0.18 / 32.0) as usize).max(2));
+    // Where all of them stand, there is more room for them, and each takes less of it.
+    let share = if st.cfg.bar.tray_all { 0.3 } else { 0.18 };
+    let (pins, slots) = (st.tray_pins(), ((st.cfg.bar.edge.turn((ctx.w, ctx.h)).0 * share / tray_cell(st).0) as usize).max(2));
     let visible = if pins.len() > slots && !st.cfg.bar.tray_arrow { slots - 1 } else { pins.len().min(slots) };
     (pins, visible)
 }
@@ -536,7 +546,8 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+        let (long, size) = tray_cell(st);
+        f.add(long, |ui, r| super::quick::tray_icon(ui, i, cell(r, edge, long, 32.0), size));
     }
     if visible < pins.len() && !arrow {
         f.add(36.0, |ui, r| {

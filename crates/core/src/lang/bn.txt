@@ -376,6 +376,7 @@ Pin icons = আইকন পিন করো
 Tray icons = ট্রে আইকন
 Hide this icon = এই আইকন লুকাও
 An arrow for the other tray icons = অন্য ট্রে আইকনের জন্য একটি তীর
+All tray icons on the bar = বারে সব ট্রে আইকন
 Opens them next to the bar instead of in quick settings = দ্রুত সেটিংসে নয়, বারের পাশেই সেগুলো খোলে
 Show on the bar = বারে দেখাও
 No tray icons = কোনো ট্রে আইকন নেই

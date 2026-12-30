@@ -373,6 +373,7 @@ Pin icons = Symbole anheften
 Tray icons = Tray-Symbole
 Hide this icon = Dieses Symbol ausblenden
 An arrow for the other tray icons = Ein Pfeil für die übrigen Tray-Symbole
+All tray icons on the bar = Alle Tray-Symbole auf der Leiste
 Opens them next to the bar instead of in quick settings = Öffnet sie an der Leiste statt in den Schnelleinstellungen
 Show on the bar = In der Leiste anzeigen
 No tray icons = Keine Tray-Symbole

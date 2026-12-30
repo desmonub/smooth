@@ -372,6 +372,7 @@ Pin icons = Przypnij ikony
 Tray icons = Ikony zasobnika
 Hide this icon = Ukryj tę ikonę
 An arrow for the other tray icons = Strzałka do pozostałych ikon
+All tray icons on the bar = Wszystkie ikony zasobnika na pasku
 Opens them next to the bar instead of in quick settings = Otwiera je przy pasku zamiast w szybkich ustawieniach
 Show on the bar = Pokaż na pasku
 No tray icons = Brak aktywnych ikon zasobnika

@@ -380,6 +380,7 @@ Pin icons = Zakači ikone
 Tray icons = Ikone sistemske palete
 Hide this icon = Sakrij ovu ikonu
 An arrow for the other tray icons = Strelica za ostale ikone sistemske palete
+All tray icons on the bar = Sve ikone sistemske palete na traci
 Opens them next to the bar instead of in quick settings = Otvara ih uz traku umesto u brzim podešavanjima
 Show on the bar = Prikaži na traci
 No tray icons = Nema ikona u sistemskoj paleti

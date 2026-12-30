@@ -379,6 +379,7 @@ Pin icons = Pripni ikone
 Tray icons = Ikone v sistemski vrstici
 Hide this icon = Skrij to ikono
 An arrow for the other tray icons = Puščica za druge ikone v sistemski vrstici
+All tray icons on the bar = Vse ikone sistemske vrstice v vrstici
 Opens them next to the bar instead of in quick settings = Odpre jih ob vrstici namesto v hitrih nastavitvah
 Show on the bar = Pokaži v vrstici
 No tray icons = Ni ikon v sistemski vrstici

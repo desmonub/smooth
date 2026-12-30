@@ -378,6 +378,7 @@ Pin icons = Kiinnitä kuvakkeita
 Tray icons = Ilmaisinalueen kuvakkeet
 Hide this icon = Piilota tämä kuvake
 An arrow for the other tray icons = Nuoli muille ilmaisinalueen kuvakkeille
+All tray icons on the bar = Kaikki ilmaisinalueen kuvakkeet palkissa
 Opens them next to the bar instead of in quick settings = Avaa ne palkin viereen eikä pika-asetuksiin
 Show on the bar = Näytä palkissa
 No tray icons = Ei ilmaisinalueen kuvakkeita
