@@ -445,6 +445,9 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.timers",
             "home.remind_minutes",
             "home.ring",
+            "rows.folder",
+            "rows.more",
+            "rows.remove",
         ],
         Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime", "quick.drives"],
         Page::Search => &[
@@ -980,6 +983,14 @@ fn switcher(l: &mut List) {
     l.toggle(tr("Choose only by click"), tr("Pointing at a window does not select it"), cfg.switcher.by_click, |c| c.switcher.by_click ^= true);
 }
 
+/// One set of switches for two lists, so it is on the page of each.
+fn row_buttons(l: &mut List, rows: &Rows) {
+    l.section(tr("Buttons in the stash and recent files"));
+    l.toggle(tr("Show in folder"), "", rows.folder, |c| c.rows.folder ^= true);
+    l.toggle(tr("More options"), tr("The same menu as with a right click"), rows.more, |c| c.rows.more ^= true);
+    l.toggle(tr("Remove"), tr("Takes a recent file off the list without deleting it"), rows.remove, |c| c.rows.remove ^= true);
+}
+
 fn home(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -990,6 +1001,7 @@ fn home(l: &mut List) {
     l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
     l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
     l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+    row_buttons(l, &cfg.rows);
     l.section(tr("Timer and focus"));
     l.toggle(tr("Ring when the time is up"), "", cfg.home.ring, |c| c.home.ring ^= true);
     l.pick(tr("Quick timers"), tr("Minutes"), picks!(cfg.home.timers, home.timers; "3 · 10" => [3, 10], "5 · 15" => [5, 15], "10 · 30" => [10, 30], "20 · 60" => [20, 60]));
@@ -1088,6 +1100,7 @@ fn search(l: &mut List) {
             l.button(&st.app_name(id), tr("Hidden from Start"), tr("Show again"), Act::Set(Rc::new(move |c| c.search.hidden.retain(|x| *x != k))));
         }
     }
+    row_buttons(l, &cfg.rows);
     l.section(tr("Good to know"));
     l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
 }

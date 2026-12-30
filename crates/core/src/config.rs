@@ -326,6 +326,7 @@ pub struct Config {
     pub status: Status,
     pub pill: PillCfg,
     pub home: Home,
+    pub rows: Rows,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
@@ -960,6 +961,15 @@ pub struct Home {
     pub ring: bool,
 }
 
+/// The buttons at the end of each row in the stash and among the recent files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rows {
+    pub folder: bool,
+    pub more: bool,
+    pub remove: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WeatherCfg {
@@ -1237,6 +1247,11 @@ impl Default for Home {
         }
     }
 }
+impl Default for Rows {
+    fn default() -> Self {
+        Self { folder: false, more: false, remove: true }
+    }
+}
 impl Default for WeatherCfg {
     fn default() -> Self {
         Self { town: None, units: Units::Celsius, air: false }
@@ -1376,6 +1391,7 @@ impl Config {
             status: section(&t, "status"),
             pill: section(&t, "pill"),
             home: section(&t, "home"),
+            rows: section(&t, "rows"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
@@ -1867,6 +1883,15 @@ mod tests {
     fn no_program_is_asked_unless_somebody_wants_it() {
         let ai = |s: &str| Config::parse(s).ai;
         assert!(!ai("[ai]\ncodex = false\n").ask_claude && !ai("").ask_codex && !ai("").orca && ai("[ai]\nask_codex = true\n").ask_codex);
+    }
+    #[test]
+    fn rows_have_only_the_x_until_told_otherwise() {
+        let rows = |s: &str| Config::parse(s).rows;
+        // A file from before there was a choice, one with a slip in it, and one with everything the other way round.
+        assert_eq!(rows("[home]\nstash = true\n"), Rows { folder: false, more: false, remove: true });
+        assert_eq!(rows("[rows]\nfolder = \"yes\"\nmore = true\n"), Rows { folder: false, more: true, remove: true });
+        let c = Config { rows: Rows { folder: true, more: true, remove: false }, ..Config::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

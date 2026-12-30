@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Rows, Several, Showing, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -226,6 +226,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             if name == "notes-open" {
                 st.unfolded = st.note_rows()[0].group.clone();
             }
+            What::Home
+        }
+        // The same with every button there is at the end of a row.
+        "stash-buttons" | "start-buttons" => {
+            st.cfg.rows = Rows { folder: true, more: true, remove: true };
+            return pick(st, name.trim_end_matches("-buttons"));
+        }
+        "stash" => {
+            copy(st);
+            st.tab = Tab::Stash;
             What::Home
         }
         "start" => What::Start,
@@ -1196,6 +1206,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.recent.insert(1, ("Photo from the harbour, the evening before the boats left.jpg".into(), r"C:\Windows\Web\Screen\img105.jpg".into()));
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
