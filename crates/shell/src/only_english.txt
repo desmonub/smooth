@@ -1,3 +1,5 @@
+All tray icons on the bar
+Also those that are not pinned, as far as there is room
 Batteries
 Battery is running low
 Bluetooth settings

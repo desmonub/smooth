@@ -392,6 +392,11 @@ mod tests {
         st.cfg.bar.tray_pins.clear();
         assert_eq!(bar::other_tray(&st, ctx).len(), 30);
         assert!(bar::size(&st, &sh, ctx, Island::Tray).0 > 0.0);
+        // Without pins all of them can stand there, first of all what is pinned.
+        (st.cfg.bar.tray_arrow, st.cfg.bar.tray_all) = (false, true);
+        assert_eq!(st.tray_pins(), (0..30).collect::<Vec<_>>());
+        st.cfg.bar.toggle_tray_pin("app:chat:3");
+        assert_eq!((st.tray_pins()[..3].to_vec(), st.tray_pins().len()), (vec![2, 0, 1], 30));
         for i in 1..=30 {
             st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
         }

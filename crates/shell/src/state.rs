@@ -1283,7 +1283,12 @@ impl State {
             d.pins(bar.to_mut());
         }
         let of = |key: &String| (0..self.tray.len()).filter(|i| self.tray[*i].available() && self.tray[*i].pin_key == *key).collect::<Vec<_>>();
-        bar.tray_pins.iter().flat_map(of).collect()
+        let mut all: Vec<usize> = bar.tray_pins.iter().flat_map(of).collect();
+        if bar.tray_all {
+            let others: Vec<usize> = self.tray_icons().into_iter().filter(|i| !all.contains(i)).collect();
+            all.extend(others);
+        }
+        all
     }
     /// The names of the graphics cards. Two of the same model cannot be told apart.
     pub fn cards(&self) -> Vec<&str> {
