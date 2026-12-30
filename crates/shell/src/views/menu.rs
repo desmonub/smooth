@@ -3,7 +3,8 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::config::{AppsAs, AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::folders;
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -12,6 +13,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 use smooth_platform::stats::{may_end, Process};
 use smooth_platform::util;
+use std::rc::Rc;
 
 struct Item {
     glyph: char,
@@ -43,6 +45,11 @@ pub fn ending(st: &State, p: &Process) -> String {
 /// What can be done with a program from a list of the hungriest: nothing with most of what belongs to Windows.
 pub fn program(p: &Process) -> Option<Act> {
     p.exe.contains('\\').then(|| Act::Open(What::Menu(Menu::Program(p.clone()))))
+}
+/// Into a folder of all apps, or out of the one it is in.
+fn to_folder(id: &str, to: Option<String>) -> Act {
+    let id = id.to_string();
+    Act::Set(Rc::new(move |c| folders::put(&mut c.search.groups, &id, to.as_deref())))
 }
 fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
@@ -128,6 +135,16 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 let act = Act::Set(std::rc::Rc::new(move |c: &mut Config| if hidden { c.search.hidden.retain(|x| *x != k) } else { c.search.hidden.push(k.clone()) }));
                 v.push(if hidden { i(g::APPS, tr("Show again"), act) } else { i(g::HIDE, tr("Hide from Start"), act) });
             }
+            if st.cfg.search.all_apps && st.cfg.search.apps_as == AppsAs::Grid && st.app(id).is_some() {
+                let all = &st.cfg.search.groups;
+                let now = folders::of(all, id);
+                // With no other folder to choose there is nothing to ask.
+                let choice = all.len() > now.is_some() as usize;
+                v.push(if choice { i(g::FOLDER, tr("Move to a folder…"), Act::Open(What::Menu(Menu::ToFolder(id.clone())))) } else { i(g::FOLDER, tr("New folder"), Act::FolderNew(id.clone())) });
+                if now.is_some() {
+                    v.push(i(g::CLOSE, tr("Take out of the folder"), to_folder(id, None)));
+                }
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
@@ -137,6 +154,21 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::Letters => vec![],
         Menu::StartFolder(id) => {
             vec![i(g::FOLDER, tr("Open folder"), Act::StartTile(smooth_core::start::Tile::Folder(*id))), i(g::EDIT, tr("Rename"), Act::EditFolder(*id)), i(g::APPS, tr("Ungroup"), Act::Ungroup(*id))]
+        }
+        Menu::ToFolder(id) => {
+            let now = folders::of(&st.cfg.search.groups, id);
+            let mut v: Vec<_> = st.cfg.search.groups.iter().filter(|f| Some(*f) != now).map(|f| i(g::FOLDER, &f.name, to_folder(id, Some(f.name.clone())))).collect();
+            v.extend([None, i(g::ADD, tr("New folder"), Act::FolderNew(id.clone()))]);
+            v
+        }
+        Menu::Folder(name) => {
+            let gone = name.clone();
+            vec![
+                i(g::FOLDER, tr("Open"), Act::Folder(Some(name.clone()))),
+                i(g::EDIT, tr("Rename"), Act::FolderName(name.clone())),
+                None,
+                i(g::CLOSE, tr("Remove the folder, keep the apps"), Act::Set(Rc::new(move |c| c.search.groups.retain(|f| f.name != gone)))),
+            ]
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
@@ -505,5 +537,32 @@ mod tests {
         assert_eq!(list(""), (vec!["Like Windows".into()], vec!["Arial".into(), "Consolas".into(), "Georgia".into()]));
         assert_eq!(list("georgia"), (vec!["georgia".into()], vec!["georgia".into(), "Arial".into(), "Consolas".into()]));
         assert_eq!(list("Gone").1.len(), 4, "one that is not there any more can be seen and left");
+    }
+    #[test]
+    fn an_app_can_be_put_into_a_folder_and_out_of_it() {
+        let mut st = crate::ui::tests::state();
+        st.apps = ["Chess", "Go"].map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.into(), ..Default::default() }).to_vec();
+        let all = |st: &State, m: Menu| items(st, crate::ui::tests::screen(1080.0), &m).into_iter().flatten().collect::<Vec<_>>();
+        let says = |st: &State, m: Menu| all(st, m).into_iter().map(|i| i.label).collect::<Vec<_>>();
+        let choose = |st: &mut State, m: Menu, label: &str| match all(st, m).into_iter().find(|i| i.label == label).map(|i| i.act) {
+            Some(Act::Set(f)) => f(&mut st.cfg),
+            _ => panic!("{label}"),
+        };
+        let has = |st: &State, l: &str| says(st, Menu::StartApp("go".into())).iter().any(|x| x == l);
+        assert!(has(&st, "New folder") && !has(&st, "Move to a folder…") && !has(&st, "Take out of the folder"));
+        folders::put(&mut st.cfg.search.groups, "chess", Some("Games"));
+        assert!(has(&st, "Move to a folder…") && !has(&st, "New folder"));
+        choose(&mut st, Menu::ToFolder("go".into()), "Games");
+        assert_eq!(st.cfg.search.groups[0].apps, ["chess", "go"]);
+        // It is not offered the folder it is in.
+        assert_eq!(says(&st, Menu::ToFolder("go".into())), ["New folder"]);
+        assert!(has(&st, "New folder") && has(&st, "Take out of the folder"));
+        choose(&mut st, Menu::StartApp("go".into()), "Take out of the folder");
+        assert_eq!(st.cfg.search.groups[0].apps, ["chess"]);
+        choose(&mut st, Menu::Folder("Games".into()), "Remove the folder, keep the apps");
+        assert!(st.cfg.search.groups.is_empty() && st.apps.len() == 2);
+        // Without the list there is nothing to sort.
+        st.cfg.search.all_apps = false;
+        assert!(!has(&st, "New folder"));
     }
 }

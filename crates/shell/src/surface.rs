@@ -453,6 +453,25 @@ pub enum Poke {
 pub const LEAP: f32 = 15.0;
 pub const STEP: f32 = 6.0;
 
+/// How one list under the same chrome takes the place of another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Swap {
+    Fade,
+    /// Out of a place in the list that was there: across, as a share of its width, and down.
+    Into((f32, f32)),
+    /// Back to where that place is.
+    Back(Dive),
+}
+/// The place on the page a list came out of, and how far the one before was scrolled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Dive {
+    at: (f32, f32),
+    scroll: f32,
+}
+/// How small a list is where it comes out of its place, and how far the one behind it steps back.
+const FOLDED: f32 = 0.3;
+const BEHIND: f32 = 0.95;
+
 /// One content of the glass. Another panel is a new page fading in; another list under the
 /// same chrome keeps this page and cross-fades only the list.
 pub struct Page {
@@ -474,6 +493,7 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    dive: Option<Dive>,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -509,6 +529,7 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            dive: None,
             held: None,
             out: Out::default(),
         })
@@ -530,24 +551,45 @@ impl Page {
     }
     /// Put a scrolled part where the chrome has left room for it. It stays where it was scrolled to,
     /// unless it shows something else now.
-    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: bool) -> Result<Option<Body>> {
+    fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: Option<Swap>) -> Result<Option<Body>> {
         let Some((area, total)) = room else {
             match was {
-                Some(b) if swap => self.retire(cx, b)?,
+                Some(b) if swap.is_some() => self.retire(b, cx.motion.content_out())?,
                 Some(b) => self.drop_part(&b.clip),
                 None => {}
             }
             return Ok(None);
         };
         let mut b = match was {
-            Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
+            Some(b) if swap.is_none() && b.area == area && b.total == total && b.day == day => b,
             was => {
                 let mut b = Body::new(cx, &self.root, area, total, day)?;
-                if swap {
-                    b.scroll = 0.0;
+                if let Some(swap) = swap {
+                    self.dive = match swap {
+                        Swap::Fade => None,
+                        Swap::Into((x, y)) => {
+                            // From one folder right into another, the way back is still to the list of everything.
+                            let scroll = self.dive.map_or(was.as_ref().map_or(0.0, |b| b.scroll), |d| d.scroll);
+                            Some(Dive { at: (x * area.w, (y - scroll).clamp(0.0, area.h)), scroll })
+                        }
+                        Swap::Back(d) => Some(d),
+                    };
+                    if let Swap::Back(d) = swap {
+                        b.scroll = d.scroll.clamp(0.0, b.limit());
+                        glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+                    }
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    self.unfold(cx, &b, was.as_ref(), swap)?;
                     if let Some(old) = was {
-                        self.retire(cx, old)?;
+                        let mut out = cx.motion.content_out();
+                        if let Swap::Back(_) = swap {
+                            // The smaller one is in front, and is seen going back.
+                            let kids = self.root.Children()?;
+                            kids.Remove(&b.clip)?;
+                            kids.InsertBelow(&b.clip, &old.clip)?;
+                            (self.dive, out) = (None, cx.motion.content_in());
+                        }
+                        self.retire(old, out)?;
                     }
                 } else if let Some(old) = was {
                     self.drop_part(&old.clip);
@@ -565,16 +607,26 @@ impl Page {
     }
 
     /// The list that was there fades out under the new one, then goes.
-    fn retire(&mut self, cx: &Cx, old: Body) -> Result<()> {
-        let out = cx.motion.content_out();
+    fn retire(&mut self, old: Body, out: Duration) -> Result<()> {
         fade(&old.clip, None, 0.0, out, Duration::ZERO)?;
         self.gone.push((self.root.clone(), old.clip.cast()?, Instant::now() + out));
         Ok(())
     }
 
+    /// One list opens out of its place in the other, or folds up into it again.
+    fn unfold(&self, cx: &Cx, new: &Body, old: Option<&Body>, swap: Swap) -> Result<()> {
+        let (Swap::Into(_) | Swap::Back(_), Some(Dive { at, .. }), Some(on)) = (swap, self.dive, cx.motion.unfold()) else { return Ok(()) };
+        for v in [Some(new), old].into_iter().flatten() {
+            v.clip.SetCenterPoint(Vector3 { X: at.0 * cx.scale, Y: at.1 * cx.scale, Z: 0.0 })?;
+        }
+        let (from, to) = if matches!(swap, Swap::Back(_)) { (BEHIND, FOLDED) } else { (FOLDED, BEHIND) };
+        scale(&new.clip, Some(from), 1.0, Some(on), Duration::ZERO)?;
+        old.map_or(Ok(()), |o| scale(&o.clip, None, to, cx.motion.retreat(), Duration::ZERO))
+    }
+
     /// `at`: the glass' target in units of the interface. `swap`: another list under the same
-    /// chrome, so the list cross-fades and starts at its top, however alike the two lists are.
-    fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
+    /// chrome, so it takes the place of the old one, however alike the two lists are.
+    fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: Option<Swap>) -> Result<()> {
         let k = cx.scale;
         let p = px(at, k);
         if (p.w, p.h) != (self.size.w, self.size.h) {
@@ -587,7 +639,7 @@ impl Page {
             }
         }
         // An island a little different: the new picture is there before the old one goes, so what is in both does not move.
-        let soft = swap && matches!(w, What::Island(_)) && !cx.motion.content_in().is_zero();
+        let soft = swap.is_some() && matches!(w, What::Island(_)) && !cx.motion.content_in().is_zero();
         if soft {
             let new = cx.gfx.layer()?;
             self.root.Children()?.InsertAbove(&new.visual, &self.chrome.visual)?;
@@ -606,8 +658,8 @@ impl Page {
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
         self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
-        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), false)?;
-        if swap {
+        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), None)?;
+        if swap.is_some() {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
             self.focus(cx, w, None)?;
@@ -1191,7 +1243,7 @@ impl Surface {
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
-        s.page.paint(cx, &s.glass, what, r, false)?;
+        s.page.paint(cx, &s.glass, what, r, None)?;
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
@@ -1241,10 +1293,15 @@ impl Surface {
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
-            // The chrome is painted again where it stands; only the list cross-fades.
+            // The chrome is painted again where it stands; only the list changes.
+            let swap = match (views::origin(cx.st, what), self.page.dive) {
+                (Some(from), _) => Swap::Into(from),
+                (None, Some(d)) => Swap::Back(d),
+                _ => Swap::Fade,
+            };
             self.key = key;
             self.swapped = true;
-            self.page.paint(cx, &self.glass, what, r, true)?;
+            self.page.paint(cx, &self.glass, what, r, Some(swap))?;
         } else if change == views::Change::Page {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
@@ -1260,7 +1317,7 @@ impl Surface {
                     self.glass.pin(&next.above, next.size.w, next.size.h)?;
                     next.ring = Some(f);
                 }
-                next.paint(cx, &self.glass, what, r, false)
+                next.paint(cx, &self.glass, what, r, None)
             };
             // Half a page must not stay behind.
             fill().inspect_err(|_| next.remove(&self.glass))?;
@@ -1272,7 +1329,7 @@ impl Surface {
             self.old.push((was, Instant::now() + out));
             entered.and(left)?;
         } else if sized || other || dirty & views::topics(what) != 0 {
-            self.page.paint(cx, &self.glass, what, r, false)?;
+            self.page.paint(cx, &self.glass, what, r, None)?;
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
@@ -1284,7 +1341,7 @@ impl Surface {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
-        next.paint(cx, &self.glass, &self.what, self.rect, false).inspect_err(|_| next.remove(&self.glass))?;
+        next.paint(cx, &self.glass, &self.what, self.rect, None).inspect_err(|_| next.remove(&self.glass))?;
         if let (Some(b), Some(old)) = (&mut next.body, &self.page.body) {
             b.resume(cx, &self.what, old.scroll).inspect_err(|_| next.remove(&self.glass))?;
         }

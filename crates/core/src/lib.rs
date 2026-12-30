@@ -20,6 +20,7 @@ pub mod flow;
 pub mod gpu;
 pub mod habits;
 pub mod hush;
+pub mod folders;
 pub mod i18n;
 pub mod ics;
 pub mod jumps;

@@ -4,9 +4,11 @@ use crate::ui::*;
 use smooth_core::applist::{self, Row};
 use smooth_core::color::{rgb, Color};
 use smooth_core::config::{AppsAs, StartAt, StartSize};
-use smooth_core::i18n::tr;
+use smooth_core::folders::{self, Full};
+use smooth_core::i18n::{plural, tr};
 use smooth_core::start::Tile;
 use smooth_core::{rect, Rect};
+use smooth_platform::apps::App;
 
 const PAD: f32 = 18.0;
 const TILE: f32 = 92.0;
@@ -17,6 +19,8 @@ const HEADER: f32 = 30.0;
 const FOLDER_COLS: usize = 4;
 pub const ROWS: usize = 7;
 const ROW: f32 = 50.0;
+/// The way back and the name above an open folder.
+const HEAD: f32 = 42.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -49,6 +53,23 @@ fn listed(st: &State) -> Vec<&smooth_platform::apps::App> {
     let s = &st.cfg.search;
     st.apps.iter().filter(|a| s.all_apps && !s.hidden.contains(&a.id)).collect()
 }
+/// The user's own folders in the grid of all apps, and the apps that are in none of them.
+fn sorted(st: &State) -> (Vec<Full<'_, App>>, Vec<&App>) {
+    let own: &[_] = if st.cfg.search.apps_as == AppsAs::Grid { &st.cfg.search.groups } else { &[] };
+    folders::split(own, listed(st), |a| &a.id)
+}
+/// The one that is open. One that has gone, or has nothing left to show, is not.
+pub fn opened(st: &State) -> Option<Full<'_, App>> {
+    let name = st.folder.as_deref()?;
+    sorted(st).0.into_iter().find(|f| f.0.name == name)
+}
+/// Where it lies in the list of everything: across, as a share of its width, and down.
+pub fn origin(st: &State) -> Option<(f32, f32)> {
+    let (name, cols) = (&opened(st)?.0.name, cols(st, false));
+    let i = sorted(st).0.iter().position(|f| f.0.name == *name)?;
+    let icon = tile_icon(rect(0.0, 0.0, TILE, TILE).inset(4.0, 3.0));
+    Some((((i % cols) as f32 + 0.5) / cols as f32, pins_height(st, usize::MAX) + files_height(st) + HEADING + (i / cols) as f32 * TILE + icon.cy()))
+}
 /// The same as a list.
 fn rows(st: &State) -> Vec<Row> {
     let apps: Vec<(&str, &str)> = listed(st).iter().map(|a| (a.name.as_str(), if st.cfg.search.folders { a.folder.as_str() } else { "" })).collect();
@@ -65,7 +86,11 @@ fn row_height(r: &Row) -> f32 {
 pub fn letters(st: &State) -> Vec<(char, f32)> {
     let mut y = pins_height(st, usize::MAX) + files_height(st) + HEADING;
     match st.cfg.search.apps_as {
-        AppsAs::Grid => applist::letters(listed(st).iter().map(|a| a.name.as_str())).into_iter().map(|(l, i)| (l, y + (i / cols(st, false)) as f32 * TILE)).collect(),
+        AppsAs::Grid => {
+            // The folders come first and are in the order somebody gave them.
+            let (own, loose) = sorted(st);
+            applist::letters(loose.iter().map(|a| a.name.as_str())).into_iter().map(|(l, i)| (l, y + ((own.len() + i) / cols(st, false)) as f32 * TILE)).collect()
+        }
         AppsAs::List => {
             let mut out = vec![];
             for r in rows(st) {
@@ -97,9 +122,15 @@ fn files_height(st: &State) -> f32 {
     }
 }
 fn list_height(st: &State) -> f32 {
+    if let Some((_, apps)) = opened(st) {
+        return HEAD + apps.len().div_ceil(cols(st, false)) as f32 * TILE;
+    }
     let apps = match st.cfg.search.apps_as {
         _ if listed(st).is_empty() => 0.0,
-        AppsAs::Grid => HEADING + listed(st).len().div_ceil(cols(st, false)) as f32 * TILE,
+        AppsAs::Grid => {
+            let (own, loose) = sorted(st);
+            HEADING + (own.len() + loose.len()).div_ceil(cols(st, false)) as f32 * TILE
+        }
         AppsAs::List => HEADING + rows(st).iter().map(row_height).sum::<f32>(),
     };
     pins_height(st, usize::MAX) + files_height(st) + apps
@@ -347,10 +378,45 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
         }
     }
 }
+/// An app in the grid of all apps.
+fn app_tile(ui: &mut Ui, r: Rect, app: &App) {
+    let q = r.inset(4.0, 3.0);
+    ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+    app_icon(ui, tile_icon(q), &app.id);
+    tile_name(ui, r, &app.name);
+}
+/// As large as an app, and it looks like a folder among the pins.
+fn group_tile(ui: &mut Ui, r: Rect, (f, apps): &Full<App>) {
+    let q = r.inset(4.0, 3.0);
+    let s = ui.spot(q, &f.name, 16.0, Act::Folder(Some(f.name.clone())));
+    s.alt = Act::Open(What::Menu(Menu::Folder(f.name.clone())));
+    s.detail = format!("{}, {}", tr("Folder"), plural(apps.len() as u64, "app", "apps"));
+    folder_icon(ui, tile_icon(q), apps.iter().map(|a| a.id.as_str()));
+    tile_name(ui, r, &f.name);
+}
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
+    if let Some((f, apps)) = opened(st) {
+        // Its name is part of the list, so that all of it comes out of the folder together.
+        let mut h = a.cut_top(HEAD);
+        h.cut_bottom(6.0);
+        ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Folder(None));
+        h.cut_left(6.0);
+        if st.field == Some(Field::Folder) {
+            ui.field(h.cut_left(280.0).center(280.0, 34.0), Field::Folder, tr("Name of the folder"), None, 14.0);
+        } else {
+            ui.text(&f.name, h, 15.0, 600, c.text);
+        }
+        let cols = cols(st, false);
+        for row in apps.chunks(cols) {
+            for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+                app_tile(ui, r, app);
+            }
+        }
+        return;
+    }
     if st.cfg.search.pinned {
         ui.text(tr("Pinned"), a.cut_top(HEADER).inset(6.0, 0.0), 13.0, 600, c.dim);
         grid(ui, &mut a, None);
@@ -384,12 +450,14 @@ pub fn body(ui: &mut Ui) {
         return list(ui, a);
     }
     let cols = cols(st, false);
-    for row in listed(st).chunks(cols) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
-            let q = r.inset(4.0, 3.0);
-            ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
-            app_icon(ui, tile_icon(q), &app.id);
-            tile_name(ui, r, &app.name);
+    let (own, loose) = sorted(st);
+    let all: Vec<_> = own.iter().map(Err).chain(loose.into_iter().map(Ok)).collect();
+    for row in all.chunks(cols) {
+        for (one, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+            match one {
+                Ok(app) => app_tile(ui, r, app),
+                Err(own) => group_tile(ui, r, own),
+            }
         }
     }
 }
@@ -542,6 +610,28 @@ mod tests {
         assert_eq!(list_height(&st), 0.0);
     }
 
+    #[test]
+    fn a_folder_opens_out_of_its_tile() {
+        let mut st = state(Config::default());
+        st.apps = (0..20).map(|i| App { id: format!("a{i}"), name: format!("App {i}"), ..Default::default() }).collect();
+        for i in 0..8 {
+            folders::put(&mut st.cfg.search.groups, &format!("a{i}"), Some(&format!("f{i}")));
+        }
+        assert_eq!(origin(&st), None);
+        let whole = list_height(&st);
+        st.folder = Some("f7".into());
+        // The second in the second row, under the pins and a heading.
+        let (x, y) = origin(&st).unwrap();
+        assert_eq!((x, y), (1.5 / 6.0, pins_height(&st, usize::MAX) + HEADING + TILE + 35.0));
+        assert_eq!(list_height(&st), HEAD + TILE);
+        st.recent = vec![Default::default(); 3];
+        assert_eq!(origin(&st).unwrap().1, y + HEADING + 2.0 * FILE);
+        // The list of the Windows folders has none of these.
+        st.cfg.search.apps_as = AppsAs::List;
+        assert_eq!(origin(&st), None);
+        (st.cfg.search.apps_as, st.recent, st.folder) = (AppsAs::Grid, vec![], Some("gone".into()));
+        assert_eq!((origin(&st), list_height(&st)), (None, whole));
+    }
     #[test]
     fn folder_previews_centre_each_row_inside_the_tile() {
         let r = rect(31.5, 72.0, ICON_SIZE, ICON_SIZE);

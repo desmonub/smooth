@@ -283,6 +283,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
+        "start-sorted" | "start-sorted-open" | "start-sorted-name" | "menu-folder" | "menu-to-folder" | "menu-in-folder" => {
+            let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+            for (n, to) in [(1, "Tools"), (2, "Tools"), (3, "Tools"), (4, "Tools"), (7, "Tools"), (5, "Reading and writing"), (6, "Reading and writing")] {
+                smooth_core::folders::put(&mut st.cfg.search.groups, &ids[n], Some(to));
+            }
+            if name.starts_with("start-sorted-") {
+                st.folder = Some("Tools".into());
+            }
+            if name.ends_with("name") {
+                let mut t = TextBox::new("Tools");
+                t.select_all();
+                st.drafts.insert(Field::Folder, t);
+                st.field = Some(Field::Folder);
+            }
+            match name {
+                "menu-folder" => What::Menu(Menu::Folder("Tools".into())),
+                "menu-to-folder" => What::Menu(Menu::ToFolder(ids[0].clone())),
+                "menu-in-folder" => What::Menu(Menu::StartApp("Notes".into())),
+                _ => What::Start,
+            }
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);

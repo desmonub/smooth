@@ -189,7 +189,11 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Player => ("player".into(), (st.tab == Tab::Lyrics).to_string()),
         What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), String::new()),
+        What::Start => {
+            // By its place, as the name may be changing right now.
+            let folder = start::opened(st).and_then(|(f, _)| st.cfg.search.groups.iter().position(|x| x == f));
+            (format!("start{}", st.draft(Field::Search).trim().is_empty()), format!("{folder:?}"))
+        }
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
@@ -197,6 +201,12 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
+}
+
+/// Where in the list before it this one comes from, if it is what was behind one of the places there:
+/// across, as a share of its width, and down.
+pub fn origin(st: &State, w: &What) -> Option<(f32, f32)> {
+    matches!(w, What::Start).then(|| start::origin(st)).flatten()
 }
 
 /// Size in units of the interface, before scaling.
@@ -308,6 +318,17 @@ mod tests {
         st.month = true;
         assert_eq!(change(&todo, &key(&st, &What::Home, 0)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General), 0), &key(&st, &What::Settings(Page::Look), 0)), Change::Content);
+        let start = key(&st, &What::Start, 0);
+        st.apps = vec![smooth_platform::apps::App { id: "go".into(), ..Default::default() }];
+        smooth_core::folders::put(&mut st.cfg.search.groups, "go", Some("Games"));
+        st.folder = Some("Games".into());
+        let games = key(&st, &What::Start, 0);
+        assert_eq!(change(&start, &games), Change::Content);
+        (st.cfg.search.groups[0].name, st.folder) = ("Fun".into(), Some("Fun".into()));
+        assert_eq!(change(&games, &key(&st, &What::Start, 0)), Change::InPlace);
+        // With nothing left in it, everything is shown again.
+        st.apps.clear();
+        assert_eq!(change(&start, &key(&st, &What::Start, 0)), Change::InPlace);
         let clips = key(&st, &What::Clips, 0);
         st.sort = smooth_core::stash::Sort::Pictures;
         assert_eq!(change(&clips, &key(&st, &What::Clips, 0)), Change::Content);

@@ -2784,6 +2784,7 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.st.can_hibernate = util::session::can_hibernate();
                 self.st.open_folders.clear();
+                self.st.folder = None;
                 self.st.user_picture = util::account_picture();
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();

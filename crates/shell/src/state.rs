@@ -81,6 +81,9 @@ pub enum Menu {
     StartFolder(u32),
     /// The letters all apps begin with.
     Letters,
+    /// Where to put an app in the list of all apps.
+    ToFolder(String),
+    Folder(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -185,6 +188,8 @@ pub enum Field {
     Clips,
     /// The search in the settings.
     Find,
+    /// The name of the open folder.
+    Folder,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -271,6 +276,11 @@ pub enum Act {
     /// Go to a letter in all apps.
     Letter(char),
     MoveOut(u32, String),
+    /// Look into a folder in Start, or back at everything.
+    Folder(Option<String>),
+    /// Put an app into a folder of its own.
+    FolderNew(String),
+    FolderName(String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -753,6 +763,8 @@ pub struct State {
     /// The folders that are open in the list of all apps.
     pub open_folders: std::collections::BTreeSet<String>,
     pub pin_drag: Option<smooth_core::start::Drag>,
+    /// The folder open in Start.
+    pub folder: Option<String>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -949,6 +961,7 @@ impl State {
             start_folder: None,
             open_folders: Default::default(),
             pin_drag: None,
+            folder: None,
             clips: vec![],
             sort: Sort::All,
             selected: 0,

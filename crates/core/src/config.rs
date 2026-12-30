@@ -2,6 +2,7 @@
 use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::folders::{self, Folder};
 use crate::stash::Stash;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -1003,6 +1004,8 @@ pub struct SearchCfg {
     pub folders: bool,
     /// App ids that are not among them; the search still finds those.
     pub hidden: Vec<String>,
+    /// Folders of the user's own in the grid of all apps, in this order.
+    pub groups: Vec<Folder>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1274,6 +1277,7 @@ impl Default for SearchCfg {
             apps_as: AppsAs::Grid,
             folders: false,
             hidden: vec![],
+            groups: vec![],
         }
     }
 }
@@ -1442,6 +1446,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        folders::tidy(&mut self.search.groups);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
@@ -1646,6 +1651,7 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
+        c.search.groups = vec![Folder { name: "Games".into(), apps: vec!["steam://rungameid/1".into(), r"{7C5A}\go.exe".into()] }];
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
@@ -1892,6 +1898,16 @@ mod tests {
         assert_eq!(rows("[rows]\nfolder = \"yes\"\nmore = true\n"), Rows { folder: false, more: true, remove: true });
         let c = Config { rows: Rows { folder: true, more: true, remove: false }, ..Config::default() };
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn folders_are_optional() {
+        let c = Config::parse("[search]\nrecent = false\n");
+        assert!(!c.search.recent && c.search.all_apps && c.search.groups.is_empty());
+        let c = Config::parse("[search]\nrecent = false\n[[search.groups]]\nname = \"Games\"\napps = [\"go\"]\n[[search.groups]]\nname = \"Empty\"\n");
+        assert_eq!((c.search.recent, c.search.groups), (false, vec![Folder { name: "Games".into(), apps: vec!["go".into()] }]));
+        // Anything else there costs only the folders.
+        let c = Config::parse("[search]\nrecent = false\ngroups = 3\n");
+        assert!(!c.search.recent && c.search.groups.is_empty());
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
